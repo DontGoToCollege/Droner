@@ -1,0 +1,159 @@
+using System.Text;
+using Droner.Core;
+using Droner.Platform;
+using static Droner.Platform.Native;
+
+namespace Droner.Engine;
+
+/// <summary>Turns the user's real clicks and keys into steps. Runs inside the hook: anything slow is queued.</summary>
+public static class Recorder
+{
+    public static volatile bool Active;
+    public static event Action? StopRequested;
+    public static event Action<int>? StepAdded;
+
+    static readonly List<Step> steps = [];
+    static readonly List<Task> pending = [];
+    static long lastTick;
+    static int stopVk = 0x13;
+
+    record Down(int Vk, int X, int Y, long Tick, Target Target);
+    static Down? down;
+
+    public static void Start(int stopKeyVk)
+    {
+        lock (steps) { steps.Clear(); pending.Clear(); down = null; }
+        stopVk = stopKeyVk;
+        lastTick = Environment.TickCount64;
+        Active = true;
+    }
+
+    public static List<Step> Stop()
+    {
+        Active = false;
+        Task[] waits;
+        lock (steps) waits = [.. pending];
+        Task.WaitAll(waits, 3000); // element lookups still running
+        lock (steps) return [.. steps];
+    }
+
+    static int TakeDelay(long tick)
+    {
+        var d = (int)Math.Clamp(tick - lastTick, 0, 3000);
+        lastTick = tick;
+        return d;
+    }
+
+    static void Add(Step s) { lock (steps) steps.Add(s); StepAdded?.Invoke(steps.Count); }
+    static Step? Last { get { lock (steps) return steps.Count > 0 ? steps[^1] : null; } }
+
+    static IntPtr lastSnapHwnd; static WinSnap? lastSnap; static long lastSnapAt;
+    static WinSnap SnapOf(IntPtr h)
+    {
+        long now = Environment.TickCount64;
+        if (h == lastSnapHwnd && lastSnap != null && now - lastSnapAt < 2000) return lastSnap;
+        lastSnapHwnd = h; lastSnapAt = now;
+        return lastSnap = Locator.Snap(h);
+    }
+
+    public static bool OnKey(KeyEvent e)
+    {
+        if (!Active || e.Ours) return false;
+        if (e.Vk == stopVk) { if (e.Down) StopRequested?.Invoke(); return true; }
+        if (!e.Down || KeyNames.IsModifier(e.Vk)) return false;
+
+        long now = Environment.TickCount64;
+        var mods = Hooks.CurrentMods();
+        var fg = Win.Foreground();
+        if (Win.IsOurs(fg)) return false;
+        var win = SnapOf(fg);
+
+        if ((mods & (Mods.Ctrl | Mods.Alt | Mods.Win)) == 0)
+        {
+            var ch = CharOf(e.Vk, mods.HasFlag(Mods.Shift), fg);
+            if (ch != null)
+            {
+                if (Last is TypeStep t && SameWin(t.In, win)) { t.Text += ch; lastTick = now; }
+                else Add(new TypeStep { Text = ch, In = win, Delay = TakeDelay(now) });
+                return false;
+            }
+        }
+        var keys = new KeyCombo(mods, e.Vk).ToString();
+        if (Last is KeysStep k && k.Keys == keys && SameWin(k.In, win) && now - lastTick < 1500) { k.Repeat++; lastTick = now; }
+        else Add(new KeysStep { Keys = keys, In = win, Delay = TakeDelay(now) });
+        return false;
+    }
+
+    static bool SameWin(WinSnap? a, WinSnap b) => a != null && a.Exe == b.Exe && Win.NormClass(a.Class) == Win.NormClass(b.Class);
+
+    static readonly byte[] keyState = new byte[256];
+    static string? CharOf(int vk, bool shift, IntPtr fg)
+    {
+        if (vk is 0x0D or 0x09 or 0x08 or 0x1B or 0x2E || vk is >= 0x21 and <= 0x28 || vk is >= 0x70 and <= 0x87) return null; // keys, not text
+        Array.Clear(keyState);
+        if (shift) keyState[0x10] = 0x80;
+        if ((GetKeyState(0x14) & 1) != 0) keyState[0x14] = 1;
+        var layout = GetKeyboardLayout(GetWindowThreadProcessId(fg, out _));
+        var sb = new StringBuilder(8);
+        // flag 4: don't disturb the keyboard state (dead keys) of the app being typed into
+        int n = ToUnicodeEx((uint)vk, MapVirtualKey((uint)vk, 0), keyState, sb, sb.Capacity, 4, layout);
+        if (n <= 0) return null;
+        var s = sb.ToString(0, n);
+        return s.All(c => !char.IsControl(c)) ? s : null;
+    }
+
+    public static bool OnMouse(MouseEvent e)
+    {
+        if (!Active || e.Ours) return false;
+        long now = Environment.TickCount64;
+        var root = Win.RootAt(e.X, e.Y);
+        if (Win.IsOurs(root)) return false;
+        int vk = Hooks.ButtonVk(e);
+
+        if (e.Msg is WM_MOUSEWHEEL or WM_MOUSEHWHEEL)
+        {
+            int delta = (short)(e.Data >> 16);
+            bool horiz = e.Msg == WM_MOUSEHWHEEL;
+            if (Last is ScrollStep s && s.Horizontal == horiz && Math.Sign(s.Delta) == Math.Sign(delta) && now - lastTick < 700 && s.At.Window.Exe == Win.Info(root).Exe)
+            { s.Delta += delta; lastTick = now; }
+            else Add(new ScrollStep { Delta = delta, Horizontal = horiz, At = new Target { Window = SnapOf(root), X = e.X, Y = e.Y }, Delay = TakeDelay(now) });
+            return false;
+        }
+
+        if (vk is 5 or 6) // back / forward buttons act like keys
+        {
+            if (Hooks.IsButtonDown(e)) Add(new KeysStep { Keys = KeyNames.Name(vk), In = SnapOf(root), Delay = TakeDelay(now) });
+            return false;
+        }
+
+        if (Hooks.IsButtonDown(e) && vk is 1 or 2 or 4)
+        {
+            var t = new Target { Window = Locator.Snap(root), X = e.X, Y = e.Y };
+            int half = Pixels.Snip / 2;
+            t.Image = Pixels.Encode(Pixels.Capture(e.X - half, e.Y - half, Pixels.Snip, Pixels.Snip));
+            // Ask UI Automation what's under the cursor right away, before the click changes the screen
+            var task = Task.Run(() => t.Element = Uia.At(e.X, e.Y));
+            lock (steps) pending.Add(task);
+            down = new Down(vk, e.X, e.Y, now, t);
+            return false;
+        }
+
+        if (Hooks.IsButtonUp(e) && down != null && down.Vk == vk)
+        {
+            var d = down; down = null;
+            var button = vk switch { 2 => MouseButton.Right, 4 => MouseButton.Middle, _ => MouseButton.Left };
+            int dx = e.X - d.X, dy = e.Y - d.Y;
+            if (dx * dx + dy * dy > 36)
+            {
+                Add(new DragStep { Button = button, From = d.Target, Dx = dx, Dy = dy, Delay = TakeDelay(d.Tick) });
+                return false;
+            }
+            if (Last is ClickStep c && c.Button == button && c.Count == 1 && d.Tick - lastTick < GetDoubleClickTime() &&
+                Math.Abs(c.At.X - d.X) < 5 && Math.Abs(c.At.Y - d.Y) < 5)
+            { c.Count = 2; lastTick = now; return false; }
+            Add(new ClickStep { Button = button, At = d.Target, Delay = TakeDelay(d.Tick) });
+            lastTick = now;
+        }
+        return false;
+    }
+}
