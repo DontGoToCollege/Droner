@@ -24,6 +24,10 @@ public static class Recorder
     {
         lock (steps) { steps.Clear(); pending.Clear(); down = null; }
         stopVk = stopKeyVk;
+        // Run the hook's code paths once here, so the first recorded click isn't slowed by JIT and the hook isn't dropped
+        var fg = Win.Foreground();
+        _ = Locator.Snap(fg); _ = Pixels.Encode(Pixels.Capture(0, 0, Pixels.Snip, Pixels.Snip));
+        _ = CharOf(0x41, false, fg); _ = new KeyCombo(Hooks.CurrentMods(), 0x41).ToString();
         lastTick = Environment.TickCount64;
         Active = true;
     }

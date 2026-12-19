@@ -279,6 +279,7 @@ public static class Prompt
         var w = Ui.Dialog(owner, title, 520);
         var panel = new StackPanel();
         var getters = new List<Func<string>>();
+        Control? firstInput = null;
         foreach (var f in fields)
         {
             panel.Children.Add(Ui.Label(f.Label));
@@ -302,6 +303,7 @@ public static class Prompt
                     input = tb;
                     break;
             }
+            firstInput ??= input;
             input.Margin = new Thickness(0, 0, 0, f.Hint == null ? 12 : 2);
             panel.Children.Add(input);
             if (f.Hint != null) { var h = Ui.Label(f.Hint, muted: true); h.Margin = new Thickness(0, 0, 0, 12); panel.Children.Add(h); }
@@ -315,6 +317,8 @@ public static class Prompt
             result = vals;
             return true;
         }, "OK");
+        // so the user can type the answer straight away (e.g. a name right after recording)
+        w.Loaded += (_, _) => { firstInput?.Focus(); (firstInput as TextBox)?.SelectAll(); };
         return w.ShowDialog() == true ? result : null;
     }
 }
