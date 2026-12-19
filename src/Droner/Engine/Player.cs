@@ -32,7 +32,7 @@ public static class Player
             try
             {
                 if (fromHotkey) Input.ReleaseHeldModifiers();
-                Run(action, lib, ct, 0);
+                Run(action.Clone(), lib, ct, 0); // a copy, made off the hook thread: editing the recording mid-run mustn't change the run
             }
             catch (OperationCanceledException) { Say($"Stopped “{Name(action)}”."); }
             catch (StepFailed f) { Say($"“{Name(action)}” stopped: {f.Message}", true); }
@@ -75,25 +75,35 @@ public static class Player
             case ClickStep c:
             {
                 var at = Locator.Resolve(c.At, timeout, ct);
+                Locator.CheckElevation(at.Hwnd);
                 BringIfCovered(at);
-                Input.Click(at.X, at.Y, c.Button, c.Count);
+                Input.HoldMods(c.Mods, false);
+                try { Input.Click(at.X, at.Y, c.Button, c.Count); }
+                finally { Input.HoldMods(c.Mods, true); } // never leave a modifier stuck down
                 break;
             }
             case DragStep d:
             {
                 var at = Locator.Resolve(d.From, timeout, ct);
+                Locator.CheckElevation(at.Hwnd);
                 BringIfCovered(at);
                 double k = d.From.Window.Dpi > 0 ? Win.DpiOf(at.Hwnd) / (double)d.From.Window.Dpi : 1;
                 Input.MoveTo(at.X, at.Y); Thread.Sleep(20);
-                Input.Button(d.Button, false);
-                for (int s = 1; s <= 12; s++) { Input.MoveTo(at.X + (int)(d.Dx * k * s / 12), at.Y + (int)(d.Dy * k * s / 12)); Thread.Sleep(12); }
-                Input.Button(d.Button, true);
+                Input.HoldMods(d.Mods, false);
+                try
+                {
+                    Input.Button(d.Button, false);
+                    for (int s = 1; s <= 12; s++) { Input.MoveTo(at.X + (int)(d.Dx * k * s / 12), at.Y + (int)(d.Dy * k * s / 12)); Thread.Sleep(12); }
+                    Input.Button(d.Button, true);
+                }
+                finally { Input.HoldMods(d.Mods, true); }
                 break;
             }
             case ScrollStep s:
             {
                 var h = Locator.FindWindow(s.At.Window, timeout, ct);
                 if (h == IntPtr.Zero) throw new StepFailed($"The {s.At.Window.Describe()} window didn't appear.");
+                Locator.CheckElevation(h);
                 var (x, y) = Locator.Predict(s.At, Win.Bounds(h), Win.DpiOf(h));
                 Input.MoveTo(x, y); Thread.Sleep(15);
                 Input.Wheel(s.Delta, s.Horizontal);

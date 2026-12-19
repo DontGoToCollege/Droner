@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Droner.Core;
@@ -10,7 +11,8 @@ namespace Droner;
 
 public partial class App : Application
 {
-    public const string Version = "0.1.0";
+    // From <Version> in the csproj; the SDK appends "+commit", which we drop
+    public static readonly string Version = (typeof(App).Assembly.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
     Mutex? single;
     Forms.NotifyIcon? tray;
     Forms.ToolStripMenuItem? pauseItem;
@@ -36,8 +38,12 @@ public partial class App : Application
 
         single = new Mutex(true, "Droner.SingleInstance", out bool first);
         var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "Droner.Show");
+        // --quit closes the running copy cleanly (used when a new build replaces it)
+        var quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "Droner.Quit");
+        if (args.Contains("--quit")) { if (!first) quitSignal.Set(); Shutdown(); return; }
         if (!first && !args.Contains("--smoke")) { showSignal.Set(); Shutdown(); return; }
         new Thread(() => { while (showSignal.WaitOne()) Dispatcher.BeginInvoke(ShowMain); }) { IsBackground = true }.Start();
+        if (first) new Thread(() => { quitSignal.WaitOne(); Dispatcher.BeginInvoke(Quit); }) { IsBackground = true }.Start();
 
         Store.Load();
         Log.Info($"Droner {Version} starting");
@@ -54,6 +60,7 @@ public partial class App : Application
         Player.Notify += (msg, error) => Dispatcher.BeginInvoke(() => Notify(msg, error));
 
         SetupTray();
+        if (Store.LoadNotice is { } loadNotice) Notify(loadNotice, true);
         main = new MainWindow();
         if (!args.Contains("--tray")) main.Show();
 

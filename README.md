@@ -13,7 +13,7 @@ Droner records what you do (clicks, typing, scrolling) and plays it back wheneve
 
 ## Download
 
-Get `Droner.exe` from the [Releases page](https://github.com/DontGoToCollege/Droner/releases). It's a single file, with nothing to install. Your recordings are saved in a `Droner-Data` folder next to it.
+Get `Droner.exe` from the [Releases page](https://github.com/DontGoToCollege/Droner/releases). It's a single file, with nothing to install. Your recordings are saved in a `Droner-Data` folder next to it (or in `%LOCALAPPDATA%\Droner` if that folder can't be written, like Program Files).
 
 ## How to use it
 

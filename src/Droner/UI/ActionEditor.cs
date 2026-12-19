@@ -265,6 +265,6 @@ public sealed class ActionEditor : Window
     void TestRun()
     {
         Apply();
-        if (!Player.Start(a.Clone(), fromHotkey: false)) Ui.Error(this, "Something is already playing. Press Pause to stop it.");
+        if (!Player.Start(a,fromHotkey: false)) Ui.Error(this, "Something is already playing. Press Pause to stop it.");
     }
 }

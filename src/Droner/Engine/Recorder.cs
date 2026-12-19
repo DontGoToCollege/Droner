@@ -17,7 +17,7 @@ public static class Recorder
     static long lastTick;
     static int stopVk = 0x13;
 
-    record Down(int Vk, int X, int Y, long Tick, Target Target);
+    record Down(int Vk, int X, int Y, long Tick, Target Target, Mods Mods);
     static Down? down;
 
     public static void Start(int stopKeyVk)
@@ -73,7 +73,8 @@ public static class Recorder
             var ch = CharOf(e.Vk, mods.HasFlag(Mods.Shift), fg);
             if (ch != null)
             {
-                if (Last is TypeStep t && SameWin(t.In, win)) { t.Text += ch; lastTick = now; }
+                if (Last is TypeStep t && SameWin(t.In, win) && now - lastTick < 1500) // a longer pause may be something the app needed
+                { t.Text += ch; lastTick = now; }
                 else Add(new TypeStep { Text = ch, In = win, Delay = TakeDelay(now) });
                 return false;
             }
@@ -134,7 +135,7 @@ public static class Recorder
             // Ask UI Automation what's under the cursor right away, before the click changes the screen
             var task = Task.Run(() => t.Element = Uia.At(e.X, e.Y));
             lock (steps) pending.Add(task);
-            down = new Down(vk, e.X, e.Y, now, t);
+            down = new Down(vk, e.X, e.Y, now, t, Hooks.CurrentMods());
             return false;
         }
 
@@ -145,13 +146,13 @@ public static class Recorder
             int dx = e.X - d.X, dy = e.Y - d.Y;
             if (dx * dx + dy * dy > 36)
             {
-                Add(new DragStep { Button = button, From = d.Target, Dx = dx, Dy = dy, Delay = TakeDelay(d.Tick) });
+                Add(new DragStep { Button = button, From = d.Target, Mods = d.Mods, Dx = dx, Dy = dy, Delay = TakeDelay(d.Tick) });
                 return false;
             }
-            if (Last is ClickStep c && c.Button == button && c.Count == 1 && d.Tick - lastTick < GetDoubleClickTime() &&
+            if (Last is ClickStep c && c.Button == button && c.Count == 1 && c.Mods == d.Mods && d.Tick - lastTick < GetDoubleClickTime() &&
                 Math.Abs(c.At.X - d.X) < 5 && Math.Abs(c.At.Y - d.Y) < 5)
             { c.Count = 2; lastTick = now; return false; }
-            Add(new ClickStep { Button = button, At = d.Target, Delay = TakeDelay(d.Tick) });
+            Add(new ClickStep { Button = button, Mods = d.Mods, At = d.Target, Delay = TakeDelay(d.Tick) });
             lastTick = now;
         }
         return false;

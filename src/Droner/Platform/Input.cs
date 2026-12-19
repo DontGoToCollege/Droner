@@ -30,13 +30,20 @@ public static class Input
 
     static readonly (Mods mod, int vk)[] modKeys = [(Mods.Ctrl, 0xA2), (Mods.Alt, 0xA4), (Mods.Shift, 0xA0), (Mods.Win, 0x5B)];
 
+    /// <summary>Presses (or releases, in reverse order) the given modifiers.</summary>
+    public static void HoldMods(Mods mods, bool up)
+    {
+        if (up) foreach (var (m, vk) in modKeys.Reverse()) { if (mods.HasFlag(m)) KeyUp(vk); }
+        else foreach (var (m, vk) in modKeys) { if (mods.HasFlag(m)) KeyDown(vk); }
+    }
+
     public static void Combo(KeyCombo c)
     {
         if (c.IsMouse)
         {
-            foreach (var (m, vk) in modKeys) if (c.Mods.HasFlag(m)) KeyDown(vk);
+            HoldMods(c.Mods, false);
             MouseVk(c.Vk, false); MouseVk(c.Vk, true);
-            foreach (var (m, vk) in modKeys.Reverse()) if (c.Mods.HasFlag(m)) KeyUp(vk);
+            HoldMods(c.Mods, true);
             return;
         }
         var list = new List<INPUT>();

@@ -34,7 +34,7 @@ Clicks never activate a window unless another window covers the point. Keys and 
 
 ## Code map (`src/Droner`)
 - `Platform/`: `Native` (P/Invoke), `Hooks` (low-level keyboard and mouse hooks on their own thread; physical modifier state), `Input` (SendInput, tagged with `Hooks.Magic` so Droner ignores its own input), `Win` (windows: info, z-order, bounds, activate, class normalizing), `Pixels` (screen capture and template matching).
-- `Core/`: `Model` (Library, ActionDef, steps, Target, hotkeys, radials; JSON polymorphic steps), `KeyCombo` (key names, parse/format), `Store` (load/save `Droner-Data\library.json` next to the exe, atomic write with `.bak`), `Log`.
+- `Core/`: `Model` (Library, ActionDef, steps, Target, hotkeys, radials; JSON polymorphic steps), `KeyCombo` (key names, parse/format), `Store` (load/save `Droner-Data\library.json` next to the exe, or `%LOCALAPPDATA%\Droner\Droner-Data` if that folder isn't writable; atomic write with `.bak`, which is loaded if library.json is unreadable), `Log`.
 - `Engine/`: `Recorder`, `Locator`, `Uia`, `Player` (one action at a time, stop key cancels), `Scripting` (Lua/JS/PowerShell runners, shared API), `Triggers` (hotkey/radial matching in the hook, key capture for the editor, window picker).
 - `UI/`: `MainWindow` (sidebar + three pages), `ActionEditor`, `HotkeyEditor`, `RadialEditor`, `RadialView` (draws the wheel; used for both preview and overlay), `RadialOverlay`, `PickerOverlay`, `RecorderPill`, `Controls` (KeyBox, TargetBox, DoesBox, Prompt).
 - Theme: WPF Fluent (`ThemeMode="System"`, .NET 10). Use `DynamicResource` Fluent brushes, never hard-coded colors (except the radial wheel).
@@ -46,7 +46,7 @@ Clicks never activate a window unless another window covers the point. Keys and 
 - Testing: `Droner.exe --selftest` (parsers, geometry, image matching, Lua/JS) and `--smoke` (starts, installs hooks, renders, exits; writes `Droner-Data\droner.log`). Real recording and playback needs real input: ask the owner (see the `pc-testing` skill).
 
 ## Build and release
-- `.\publish.ps1` builds a self-contained single-file x64 exe into `dist\`, copies it to the root and to `Versions\Archive\Droner-<version>.exe`, and refuses a version that's already archived. Use `.\publish.ps1 -Test` for a scratch build (not archived). The version lives in `src/Droner/Droner.csproj`.
+- `.\publish.ps1` builds a self-contained single-file x64 exe into `dist\`, copies it to the root and to `Versions\Archive\Droner-<version>.exe`, and refuses a version that's already archived. Use `.\publish.ps1 -Test` for a scratch build (not archived). The version lives only in `src/Droner/Droner.csproj` (`App.Version` reads it from the build). `Droner.exe --quit` closes the running copy cleanly before a new build replaces it.
 - Not compressed, because the app stays running in the tray.
 
 ## Known gaps / next up

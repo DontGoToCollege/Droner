@@ -21,6 +21,14 @@ public sealed class ScriptApi(Library lib, CancellationToken ct, int depth)
 
     void Check() => ct.ThrowIfCancellationRequested();
 
+    // Another app can hold the clipboard for a moment (CLIPBRD_E_CANT_OPEN)
+    static T Clip<T>(Func<T> f)
+    {
+        for (int i = 0; ; i++)
+            try { return f(); }
+            catch (System.Runtime.InteropServices.COMException) when (i < 9) { Thread.Sleep(40); }
+    }
+
     object? Click(object?[] a, MouseButton b, int count)
     {
         Check();
@@ -50,8 +58,8 @@ public sealed class ScriptApi(Library lib, CancellationToken ct, int depth)
             Player.Run(r, lib, ct, depth + 1);
             return null;
         },
-        ["clipboard"] = a => System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : "",
-        ["setclipboard"] = a => { System.Windows.Clipboard.SetText(S(a, 0)); return null; },
+        ["clipboard"] = a => Clip(() => System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : ""),
+        ["setclipboard"] = a => { Clip(() => { System.Windows.Clipboard.SetText(S(a, 0)); return 0; }); return null; },
         ["notify"] = a => { Player.Say(S(a, 0)); return null; },
         ["print"] = a => { Log.Info("script: " + string.Join(" ", a.Select(x => Convert.ToString(x, System.Globalization.CultureInfo.InvariantCulture)))); return null; },
         ["mousex"] = a => Input.CursorPos().X,

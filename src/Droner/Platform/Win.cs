@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using static Droner.Platform.Native;
@@ -20,8 +20,41 @@ public static partial class Win
     {
         if (h == IntPtr.Zero) return WinInfo.None;
         GetWindowThreadProcessId(h, out var pid);
-        return new WinInfo(h, ExeOf(pid), ClassOf(h), TitleOf(h), pid);
+        var exe = ExeOf(pid);
+        if (exe.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) exe = UwpExe(h, pid) ?? exe;
+        return new WinInfo(h, exe, ClassOf(h), TitleOf(h), pid);
     }
+
+    /// <summary>Store apps are framed by ApplicationFrameHost: the real app owns the CoreWindow child.</summary>
+    static string? UwpExe(IntPtr frame, uint hostPid)
+    {
+        string? real = null;
+        EnumChildWindows(frame, (c, _) =>
+        {
+            GetWindowThreadProcessId(c, out var p);
+            if (p == hostPid || ClassOf(c) != "Windows.UI.Core.CoreWindow") return true;
+            real = ExeOf(p);
+            return false;
+        }, IntPtr.Zero);
+        return string.IsNullOrEmpty(real) ? null : real;
+    }
+
+    /// <summary>True when the process runs as administrator (or is too protected to open, which means the same for us).</summary>
+    public static bool IsElevated(uint pid)
+    {
+        var p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (p == IntPtr.Zero) return Marshal.GetLastWin32Error() == 5;
+        try { return OpenProcessToken(p, TOKEN_QUERY, out var t) && TokenElevated(t); }
+        finally { CloseHandle(p); }
+    }
+
+    static bool TokenElevated(IntPtr t)
+    {
+        try { return GetTokenInformation(t, 20 /* TokenElevation */, out int v, 4, out _) && v != 0; }
+        finally { CloseHandle(t); }
+    }
+
+    public static readonly bool SelfElevated = IsElevated(ourPid);
 
     public static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, sb.Capacity); return sb.ToString(); }
 
@@ -36,10 +69,21 @@ public static partial class Win
     {
         long now = Environment.TickCount64;
         lock (exeCache)
-            if (exeCache.TryGetValue(pid, out var c) && now - c.at < 30_000) return c.exe;
-        string exe;
-        try { exe = Process.GetProcessById((int)pid).ProcessName + ".exe"; } catch { exe = ""; }
-        lock (exeCache) exeCache[pid] = (exe, now);
+            if (exeCache.TryGetValue(pid, out var c) && now - c.at < 10_000) return c.exe;
+        string exe = "";
+        var p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (p != IntPtr.Zero)
+        {
+            var sb = new StringBuilder(1024); int n = sb.Capacity;
+            if (QueryFullProcessImageName(p, 0, sb, ref n)) exe = Path.GetFileName(sb.ToString());
+            CloseHandle(p);
+        }
+        lock (exeCache)
+        {
+            // short lifetime covers PID reuse; pruning keeps the table from growing forever
+            if (exeCache.Count > 256) foreach (var k in exeCache.Where(e => now - e.Value.at >= 10_000).Select(e => e.Key).ToList()) exeCache.Remove(k);
+            exeCache[pid] = (exe, now);
+        }
         return exe;
     }
 

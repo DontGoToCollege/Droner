@@ -150,7 +150,7 @@ public static class Triggers
         if (!isMouse && (combo.Mods.HasFlag(Mods.Win) || combo.Mods.HasFlag(Mods.Alt))) Input.MaskMenuKey();
 
         if (best.Radial is { } menu) OpenRadial(menu, combo.Vk);
-        else if (best.Hotkey is { } hk && Store.Lib.Resolve(hk.Does) is { } action) Player.Start(action);
+        else if (best.Hotkey is { } hk && Store.Lib.Resolve(hk.Does) is { } action) StartOrSay(action);
         return true;
     }
 
@@ -180,7 +180,13 @@ public static class Triggers
     {
         CloseRadial();
         if (index < r.Menu.Slices.Count && Store.Lib.Resolve(r.Menu.Slices[index].Does) is { } action)
-            Player.Start(action);
+            StartOrSay(action);
+    }
+
+    // the key is swallowed either way, so say why nothing happened
+    static void StartOrSay(ActionDef action)
+    {
+        if (!Player.Start(action)) Player.Say($"Something is already playing. Press {KeyNames.Name(StopVk)} to stop it.", true);
     }
 
     public static void CloseRadial()

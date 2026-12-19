@@ -19,28 +19,62 @@ public static class Hooks
     static readonly bool[] down = new bool[256];
     static HookProc? keyProc, mouseProc; // kept alive for the GC
     static readonly ManualResetEventSlim ready = new();
+    static IntPtr kh, mh;
+    static uint hookThread;
+    static int lastSeen = Environment.TickCount; // last event either hook saw, mouse moves included
+    static Timer? watchdog; // kept alive for the GC
+    const uint WM_REINSTALL = WM_APP + 1;
 
     public static void Start()
     {
         var t = new Thread(Loop) { IsBackground = true, Name = "Droner hooks", Priority = ThreadPriority.Highest };
         t.Start();
         ready.Wait(3000);
+        // Windows silently drops hooks after a timeout, sleep or unlock: check now and then, and put them back
+        watchdog = new Timer(Watchdog, null, 5000, 5000);
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => { if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) Reinstall(); };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) Reinstall(); };
+    }
+
+    static void Reinstall() => PostThreadMessage(hookThread, WM_REINSTALL, IntPtr.Zero, IntPtr.Zero);
+
+    static void Watchdog(object? _)
+    {
+        if (!Installed) { Reinstall(); return; }
+        // Passive on purpose: injecting a test key would reset the idle timer and stop the PC from locking or sleeping
+        var li = new LASTINPUTINFO { cbSize = 8 };
+        if (!GetLastInputInfo(ref li) || (int)(li.dwTime - (uint)lastSeen) <= 2000) return;
+        // Input into an admin window never reaches our hooks: that's not a dropped hook
+        GetWindowThreadProcessId(Win.Foreground(), out var pid);
+        if (!Win.SelfElevated && Win.IsElevated(pid)) return;
+        lastSeen = Environment.TickCount;
+        Log.Info("Hooks stopped seeing input; reinstalling");
+        Reinstall();
+    }
+
+    static void Install()
+    {
+        if (kh != IntPtr.Zero) UnhookWindowsHookEx(kh);
+        if (mh != IntPtr.Zero) UnhookWindowsHookEx(mh);
+        var mod = GetModuleHandle(null);
+        kh = SetWindowsHookEx(WH_KEYBOARD_LL, keyProc!, mod, 0);
+        mh = SetWindowsHookEx(WH_MOUSE_LL, mouseProc!, mod, 0);
+        Installed = kh != IntPtr.Zero && mh != IntPtr.Zero;
+        if (!Installed) Log.Info($"Hook install failed: {Marshal.GetLastWin32Error()}");
     }
 
     static void Loop()
     {
-        var mod = GetModuleHandle(null);
         keyProc = KeyProc; mouseProc = MouseProc;
-        var kh = SetWindowsHookEx(WH_KEYBOARD_LL, keyProc, mod, 0);
-        var mh = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, mod, 0);
-        Installed = kh != IntPtr.Zero && mh != IntPtr.Zero;
-        if (!Installed) Log.Info($"Hook install failed: {Marshal.GetLastWin32Error()}");
+        hookThread = GetCurrentThreadId();
+        Install();
         ready.Set();
-        while (GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+        while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0)
+            if (m.message == WM_REINSTALL) { Install(); Log.Info($"Hooks reinstalled: {Installed}"); }
         UnhookWindowsHookEx(kh); UnhookWindowsHookEx(mh);
     }
 
-    public static bool Installed { get; private set; }
+    public static volatile bool Installed;
 
     /// <summary>Modifiers the user is physically holding (Droner's own input doesn't count).</summary>
     public static Mods CurrentMods()
@@ -69,6 +103,7 @@ public static class Hooks
     {
         if (n >= 0)
         {
+            lastSeen = Environment.TickCount;
             var k = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(l);
             int msg = (int)w;
             bool isDown = msg is WM_KEYDOWN or WM_SYSKEYDOWN;
@@ -84,7 +119,8 @@ public static class Hooks
 
     static IntPtr MouseProc(int n, IntPtr w, IntPtr l)
     {
-        // Moves are by far the most common event: never do any work for them
+        if (n >= 0) lastSeen = Environment.TickCount;
+        // Moves are by far the most common event: never do any more work for them
         if (n >= 0 && (int)w != WM_MOUSEMOVE)
         {
             var m = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(l);

@@ -208,8 +208,13 @@ public sealed class ClickStep : Step
     public MouseButton Button { get; set; }
     public int Count { get; set; } = 1;
     public Target At { get; set; } = new();
-    public override string Describe(Library lib) =>
-        $"{(Count == 2 ? "Double-click" : Button switch { MouseButton.Right => "Right-click", MouseButton.Middle => "Middle-click", _ => "Click" })} {At.Describe()} in {At.Window.Describe()}";
+    public Mods Mods { get; set; } // held during the click; absent in old files = none
+    public override string Describe(Library lib)
+    {
+        var kind = Count == 2 ? "Double-click" : Button switch { MouseButton.Right => "Right-click", MouseButton.Middle => "Middle-click", _ => "Click" };
+        if (Mods != Mods.None) kind = KeyCombo.Prefix(Mods) + kind.ToLowerInvariant();
+        return $"{kind} {At.Describe()} in {At.Window.Describe()}";
+    }
     public override string? AppName() => Win.AppName(At.Window.Exe);
 }
 
@@ -219,7 +224,9 @@ public sealed class DragStep : Step
     public Target From { get; set; } = new();
     public int Dx { get; set; }
     public int Dy { get; set; }
-    public override string Describe(Library lib) => $"Drag from {From.Describe()} by ({Dx}, {Dy}) in {From.Window.Describe()}";
+    public Mods Mods { get; set; } // held during the drag; absent in old files = none
+    public override string Describe(Library lib) =>
+        $"{(Mods == Mods.None ? "Drag" : KeyCombo.Prefix(Mods) + "drag")} from {From.Describe()} by ({Dx}, {Dy}) in {From.Window.Describe()}";
     public override string? AppName() => Win.AppName(From.Window.Exe);
 }
 

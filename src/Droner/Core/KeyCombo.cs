@@ -12,13 +12,18 @@ public readonly record struct KeyCombo(Mods Mods, int Vk)
     public override string ToString()
     {
         if (Vk == 0) return "";
-        var parts = new List<string>();
-        if (Mods.HasFlag(Mods.Ctrl)) parts.Add("Ctrl");
-        if (Mods.HasFlag(Mods.Alt)) parts.Add("Alt");
-        if (Mods.HasFlag(Mods.Shift)) parts.Add("Shift");
-        if (Mods.HasFlag(Mods.Win)) parts.Add("Win");
-        parts.Add(KeyNames.Name(Vk));
-        return string.Join("+", parts);
+        return Prefix(Mods) + KeyNames.Name(Vk);
+    }
+
+    /// <summary>"Ctrl+Shift+" (empty when no modifiers).</summary>
+    public static string Prefix(Mods m)
+    {
+        var s = "";
+        if (m.HasFlag(Mods.Ctrl)) s += "Ctrl+";
+        if (m.HasFlag(Mods.Alt)) s += "Alt+";
+        if (m.HasFlag(Mods.Shift)) s += "Shift+";
+        if (m.HasFlag(Mods.Win)) s += "Win+";
+        return s;
     }
 
     public static bool TryParse(string? text, out KeyCombo combo)

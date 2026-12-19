@@ -20,6 +20,14 @@ public static class Locator
         return new WinSnap { Exe = info.Exe, Class = info.Class, Title = info.Title, Left = r.Left, Top = r.Top, Width = r.Width, Height = r.Height, Dpi = Win.DpiOf(hwnd) };
     }
 
+    /// <summary>Windows blocks input into administrator windows from a normal process: say so instead of failing silently.</summary>
+    public static void CheckElevation(IntPtr h)
+    {
+        var w = Win.Info(h);
+        if (!Win.SelfElevated && Win.IsElevated(w.Pid))
+            throw new StepFailed($"{Win.AppName(w.Exe)} is running as administrator, so Windows won't let Droner control it. Run Droner as administrator to automate it.");
+    }
+
     /// <summary>Same program and same (normalized) window type; a matching title wins ties, then the topmost.</summary>
     public static IntPtr FindWindow(WinSnap s, int timeoutMs, CancellationToken ct)
     {
@@ -36,6 +44,12 @@ public static class Locator
                 if (cls.Length > 0 && Win.NormClass(w.Class) != cls) continue;
                 int score = w.Title == s.Title ? 2 : (s.Title.Length > 0 && w.Title.Length > 0 && (w.Title.Contains(s.Title) || s.Title.Contains(w.Title))) ? 1 : 0;
                 if (score > bestScore) { best = h; bestScore = score; } // z-order: first seen = topmost
+            }
+            if (best != IntPtr.Zero && Native.IsIconic(best))
+            {
+                // a minimized window's bounds are off-screen, so nothing could be located in it
+                Native.ShowWindow(best, Native.SW_RESTORE);
+                for (int i = 0; i < 25 && Native.IsIconic(best); i++) { ct.WaitHandle.WaitOne(20); ct.ThrowIfCancellationRequested(); }
             }
             if (best != IntPtr.Zero || Environment.TickCount64 >= until) return best;
             ct.WaitHandle.WaitOne(60);
@@ -136,9 +150,10 @@ public static class Locator
     /// <summary>Before typing: the recorded window (same program and type) must be in front.</summary>
     public static void EnsureFront(WinSnap s, int timeoutMs, CancellationToken ct)
     {
-        if (IsMatch(Win.Foreground(), s)) return;
+        if (IsMatch(Win.Foreground(), s)) { CheckElevation(Win.Foreground()); return; }
         var h = FindWindow(s, timeoutMs, ct);
         if (h == IntPtr.Zero) throw new StepFailed($"The {s.Describe()} window wasn't open, so Droner didn't type anything.");
+        CheckElevation(h);
         Win.Activate(h);
         for (int i = 0; i < 25 && !IsMatch(Win.Foreground(), s); i++) { ct.WaitHandle.WaitOne(20); ct.ThrowIfCancellationRequested(); }
         if (!IsMatch(Win.Foreground(), s)) throw new StepFailed($"Couldn't bring {s.Describe()} to the front, so Droner didn't type anything.");

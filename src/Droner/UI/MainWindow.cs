@@ -43,7 +43,7 @@ public sealed class MainWindow : Window
         {
             var rb = new RadioButton { Content = label, GroupName = "nav", IsChecked = p == page };
             rb.SetResourceReference(StyleProperty, "Nav");
-            rb.Checked += (_, _) => { page = p; Refresh(); };
+            rb.Checked += (_, _) => { page = p; undo = null; Refresh(); };
             nav.Children.Add(rb); navButtons.Add(rb);
         }
         DockPanel.SetDock(nav, Dock.Top);
@@ -82,12 +82,23 @@ public sealed class MainWindow : Window
         pause.Content = paused ? "Turn hotkeys back on" : "Pause hotkeys";
     }
 
-    public void ShowPage(int i) { navButtons[i].IsChecked = true; page = (Page)i; Refresh(); }
+    public void ShowPage(int i) { navButtons[i].IsChecked = true; page = (Page)i; undo = null; Refresh(); }
 
     void Refresh()
     {
         RefreshStatus();
         content.Children.Clear();
+        if (undo != null)
+        {
+            var bar = new DockPanel();
+            var b = Small("Undo", (_, _) => Undo(), accent: true);
+            DockPanel.SetDock(b, Dock.Right);
+            bar.Children.Add(b);
+            bar.Children.Add(new TextBlock { Text = "Deleted. Changed your mind?", VerticalAlignment = VerticalAlignment.Center });
+            var card = Card(bar);
+            card.Margin = new Thickness(0, 0, 0, 14);
+            content.Children.Add(card);
+        }
         switch (page)
         {
             case Page.Recordings: BuildRecordings(); break;
@@ -96,7 +107,17 @@ public sealed class MainWindow : Window
         }
     }
 
-    void Save() { Store.Save(); Refresh(); }
+    // One level of undo: a copy of the whole library from before the last delete
+    Library? undo;
+
+    void Save(Library? undoSnapshot = null) { undo = undoSnapshot; Store.Save(); Refresh(); }
+
+    void Undo()
+    {
+        if (undo == null) return;
+        Store.Lib = undo; undo = null;
+        Store.Save(); Refresh();
+    }
 
     // ---------- shared bits ----------
 
@@ -232,10 +253,11 @@ public sealed class MainWindow : Window
         int uses = Lib.Hotkeys.Count(h => h.Does.RecordingId == r.Id) + Lib.Radials.Sum(m => m.Slices.Count(s => s.Does.RecordingId == r.Id));
         var msg = $"Delete “{r.Name}”?" + (uses > 0 ? $"\n\nIt's used by {uses} hotkey(s) or slice(s); those will be removed too." : "");
         if (!Ui.Confirm(this, msg)) return;
+        var snap = Store.Clone(Lib);
         Lib.Recordings.Remove(r);
         Lib.Hotkeys.RemoveAll(h => h.Does.RecordingId == r.Id);
         foreach (var m in Lib.Radials) m.Slices.RemoveAll(s => s.Does.RecordingId == r.Id);
-        Save();
+        Save(snap);
     }
 
     void StartRecording()
@@ -344,7 +366,7 @@ public sealed class MainWindow : Window
         string badge = rec != null ? "Recording" : ActionDef.LangName(h.Does.Own?.Language ?? Lang.Steps);
         return TriggerRow(h.Keys, does, badge, h.Target, h.Enabled,
             on => { h.Enabled = on; Save(); }, () => EditHotkey(h),
-            () => { if (Ui.Confirm(this, $"Delete the {h.Keys} hotkey?")) { Lib.Hotkeys.Remove(h); Save(); } });
+            () => { if (Ui.Confirm(this, $"Delete the {h.Keys} hotkey?")) { var snap = Store.Clone(Lib); Lib.Hotkeys.Remove(h); Save(snap); } });
     }
 
     Border RadialTriggerRow(RadialDef r) =>
@@ -409,8 +431,9 @@ public sealed class MainWindow : Window
     void DeleteRadial(RadialDef r)
     {
         if (!Ui.Confirm(this, $"Delete the “{r.Name}” radial menu?")) return;
+        var snap = Store.Clone(Lib);
         Lib.Radials.Remove(r);
-        Save();
+        Save(snap);
     }
 
     // ---------- Start with Windows ----------
