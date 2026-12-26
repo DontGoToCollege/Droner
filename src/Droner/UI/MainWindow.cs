@@ -22,7 +22,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "Droner";
+        Title = $"Droner {App.Version}";
         Width = 1180; Height = 780; MinWidth = 820; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Icon = new BitmapImage(new Uri("pack://application:,,,/Assets/droner.png"));
@@ -34,7 +34,7 @@ public sealed class MainWindow : Window
         var side = new DockPanel { Margin = new Thickness(14, 18, 14, 14) };
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 22) };
         brand.Children.Add(new Image { Source = Icon, Width = 30, Height = 30, Margin = new Thickness(0, 0, 10, 0) });
-        brand.Children.Add(new TextBlock { Text = "Droner", FontSize = 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        brand.Children.Add(new TextBlock { Text = $"Droner {App.Version}", FontSize = 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         DockPanel.SetDock(brand, Dock.Top);
         side.Children.Add(brand);
 
@@ -57,7 +57,7 @@ public sealed class MainWindow : Window
         startup.Checked += (_, _) => StartsWithWindows = true;
         startup.Unchecked += (_, _) => StartsWithWindows = false;
         bottom.Children.Add(startup);
-        bottom.Children.Add(Ui.Label($"Version {App.Version} · Pause key stops playback", muted: true));
+        bottom.Children.Add(Ui.Label("Pause key stops playback", muted: true));
         side.Children.Add(bottom);
 
         var sideBorder = new Border { Child = side, BorderThickness = new Thickness(0, 0, 1, 0) };
