@@ -70,6 +70,11 @@ public static class SelfTest
             Box(true), clicked, new KeysStep { Keys = "Backspace" }, more, new KeysStep { Keys = "Tab" }, after]);
         Check("password: hidden when the box says so, when unchecked, or after clicking a password box",
             user.Text == "x" && after.Text == "x" && new[] { secret, unchecked_, clicked, more }.All(t => t.Secret != null && t.Text == ""));
+        ClickStep Edit(bool password) => new() { At = new Target { Element = new ElementInfo { ControlType = "text box", IsPassword = password } } };
+        TypeStep quick = Typed(normal: false), later = Typed(normal: false), seen = Typed(password: true), inPw = Typed(normal: false), elsewhere = Typed(normal: false);
+        Recorder.Seal([Edit(false), quick, later, Edit(false), seen, Edit(true), inPw, Box(false), elsewhere]);
+        Check("password: text straight after clicking an ordinary text box stays readable",
+            quick.Text == "x" && new[] { later, seen, inPw, elsewhere }.All(t => t.Secret != null && t.Text == ""));
 
         // Scroll with modifiers
         var ss = Store.Clone<Step>(new ScrollStep { Delta = 120, Mods = Mods.Ctrl });

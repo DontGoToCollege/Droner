@@ -37,7 +37,7 @@ Clicks never activate a window unless another window covers the point. Keys and 
 
 Win or Alt tapped alone is recorded as the key `Win` / `Alt` (`ModTap` in `Recorder.cs`; a Win tap has no window). After an Alt tap, keys in that window are menu shortcuts, recorded as Keys steps, until Enter, Esc, a click, another window or 5 s without a key.
 
-Text recorded into a password field is kept only DPAPI-encrypted (`TypeStep.Secret`, `Text` empty): never log it, show it or write it plain. Detection is `Recorder.CheckPassword` (UIA `IsPassword` of the focused box, off the hook thread; unsure means hidden) plus the clicked box (`Recorder.Seal`).
+Text recorded into a password field is kept only DPAPI-encrypted (`TypeStep.Secret`, `Text` empty): never log it, show it or write it plain. Detection is `Recorder.CheckPassword` (UIA `IsPassword` of the focused box, off the hook thread; unsure means hidden) plus the clicked box (`Recorder.Seal`; typing straight after a click in an ordinary text box is readable without the look).
 
 ## Code map (`src/Droner`)
 - `Platform/`: `Native` (P/Invoke), `Hooks` (low-level keyboard and mouse hooks on their own thread; physical modifier state), `Input` (SendInput, tagged with `Hooks.Magic` so Droner ignores its own input), `Win` (windows: info, z-order, bounds, activate, class normalizing), `Pixels` (screen capture and template matching).

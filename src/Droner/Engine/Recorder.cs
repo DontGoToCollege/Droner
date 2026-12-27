@@ -76,18 +76,22 @@ public static class Recorder
 
     /// <summary>
     /// Encrypts what was typed into a password field: the focused box said so or never got checked, or a password
-    /// field was the last thing clicked (and no Tab, Enter or shortcut since).
+    /// field was the last thing clicked (and no Tab, Enter or shortcut since). Typing straight after clicking an
+    /// ordinary text box needs no check: Tab or Enter can come before a slow one is done.
     /// </summary>
     public static void Seal(IEnumerable<Step> recorded)
     {
-        bool clicked = false;
+        bool clicked = false, plain = false; // a password box was clicked / the step before was a click in an ordinary one
         foreach (var s in recorded)
+        {
             switch (s)
             {
                 case ClickStep c: clicked = c.At.Element?.IsPassword == true; break;
                 case KeysStep k when k.Keys is not ("Backspace" or "Delete" or "Left" or "Right" or "Home" or "End"): clicked = false; break;
-                case TypeStep t when t.Secret == null && (clicked || t.Password || !t.Normal): t.Hide(); break;
+                case TypeStep t when t.Secret == null && (clicked || t.Password || !(t.Normal || plain)): t.Hide(); break;
             }
+            plain = s is ClickStep { At.Element: { IsPassword: false, ControlType: "text box" } };
+        }
     }
 
     /// <summary>
@@ -100,10 +104,12 @@ public static class Recorder
         int at = moves;
         check = Task.Run(() =>
         {
+            long began = Environment.TickCount64;
             bool password = Uia.FocusedIsPassword();
-            bool sure = at == moves; // otherwise the focus may have left before we looked
-            if (password && (first || sure)) t.Password = true;
-            else if (first && sure) t.Normal = true;
+            bool sure = at == moves; // otherwise the focus may have left before we looked: no verdict, so Seal decides
+            if (sure && password) t.Password = true;
+            else if (sure && first) t.Normal = true;
+            if (first) Log.Info($"Typing check: password={password} sure={sure} after {Environment.TickCount64 - began} ms");
         });
         lock (steps) pending.Add(check);
     }
