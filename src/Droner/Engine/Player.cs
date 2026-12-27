@@ -105,6 +105,7 @@ public static class Player
                 if (h == IntPtr.Zero) throw new StepFailed($"The {s.At.Window.Describe()} window didn't appear.");
                 Locator.CheckElevation(h);
                 var (x, y) = Locator.Predict(s.At, Win.Bounds(h), Win.DpiOf(h));
+                BringIfCovered(new(h, x, y, "")); // the wheel goes to whatever is on top
                 Input.MoveTo(x, y); Thread.Sleep(15);
                 Input.HoldMods(s.Mods, false);
                 try { Input.Wheel(s.Delta, s.Horizontal); Thread.Sleep(s.Mods == Mods.None ? 0 : 15); }

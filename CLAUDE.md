@@ -31,7 +31,7 @@ At playback:
 4. Otherwise, try the image: first exactly at the prediction, then within about 220 px of it, then across the whole window. Accept a mean absolute difference of at most 20; among matches as good as the best (within 3, e.g. the same button on every row) take the one nearest the prediction. The whole-window search runs only on the first and last try.
 5. Still nothing: with a useful element the step **fails** (never a blind click). With only an image (canvas apps), give up after 1.5 s, click the predicted point and log it. With no clue, use the predicted point at once.
 
-Scroll steps only wait for the window.
+Scroll steps only wait for the window (and bring it forward if it's covered).
 
 Clicks never activate a window unless another window covers the point. Keys and Type steps make sure their recorded window (exe + class) is in front, activating it if needed and accepting it if it arrives by itself (the Start menu), and fail with a clear message rather than typing into the wrong app.
 
