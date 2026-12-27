@@ -104,8 +104,17 @@ public static class SelfTest
         var needle = new byte[40 * 40];
         for (int y = 0; y < 40; y++) for (int x = 0; x < 40; x++) needle[y * 40 + x] = hay[x + 173, y + 91];
         var n = new Gray(40, 40, needle);
-        var (fx, fy, score) = Pixels.Find(hay, n, 1);
+        var (fx, fy, score) = Pixels.Find(hay, n, 1, 0, 0);
         Check("image: finds the exact spot", fx == 173 && fy == 91 && score == 0);
+        // a list with the same button on every row, some at odd positions (between the steps of the whole-window search)
+        var rows = new Gray(300, 1000, new byte[300 * 1000]);
+        for (int r = 0; r < 20; r++)
+            for (int y = 0; y < 40; y++) Array.Copy(needle, y * 40, rows.P, (r * 47 + 3 + y) * 300 + 101 + r % 2, 40);
+        foreach (int stride in new[] { 1, 2 })
+        {
+            var (rx, ry, rs) = Pixels.Find(rows, n, stride, 100, 13 * 47 + 8);
+            Check($"image: among identical icons, the one nearest where it should be (stride {stride})", rs == 0 && rx == 102 && ry == 13 * 47 + 3);
+        }
         Check("image: encode round trip", Pixels.Decode(Pixels.Encode(n)) is { W: 40, H: 40 } d && d.P.SequenceEqual(n.P));
         Check("image: flat area has no detail", !Pixels.HasDetail(new Gray(40, 40, new byte[1600])) && Pixels.HasDetail(n));
 
@@ -114,7 +123,7 @@ public static class SelfTest
         var snip = new byte[40 * 40];
         for (int y = 0; y < 40; y++) for (int x = 0; x < 40; x++) snip[y * 40 + x] = screen[x + 900, y + 500];
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var found = Pixels.Find(screen, new Gray(40, 40, snip), 2);
+        var found = Pixels.Find(screen, new Gray(40, 40, snip), 2, 900, 500);
         sw.Stop();
         o.WriteLine($"     (whole-screen image search took {sw.ElapsedMilliseconds} ms, score {found.Score:0.#})");
         Check("image: whole-screen search is quick", sw.ElapsedMilliseconds < 8000); // only catches a pathologically slow search; varies 0.4-3 s on a busy PC

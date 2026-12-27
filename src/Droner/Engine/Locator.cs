@@ -168,7 +168,7 @@ public static class Locator
         // right where we expect it, then nearby, then anywhere in the window
         if (img != null)
         {
-            const double good = 20;
+            const double good = Pixels.Good;
             int half = img.W / 2;
             var exact = Pixels.Capture(px - half, py - half, img.W, img.H);
             if (Pixels.Score(exact, img, 0, 0) <= good) return new(hwnd, px, py, "image");
@@ -177,13 +177,13 @@ public static class Locator
             if (near.Width > img.W && near.Height > img.H)
             {
                 var hay = Pixels.Capture(near.Left, near.Top, near.Width, near.Height);
-                var (fx, fy, s) = Pixels.Find(hay, img, 1);
+                var (fx, fy, s) = Pixels.Find(hay, img, 1, px - half - near.Left, py - half - near.Top);
                 if (s <= good) return new(hwnd, near.Left + fx + half, near.Top + fy + half, "image (moved)");
             }
             if (wholeWindow && r.Width * r.Height <= 4_000_000)
             {
                 var hay = Pixels.Capture(r.Left, r.Top, r.Width, r.Height);
-                var (fx, fy, s) = Pixels.Find(hay, img, 2);
+                var (fx, fy, s) = Pixels.Find(hay, img, 2, px - half - r.Left, py - half - r.Top);
                 if (s <= good) return new(hwnd, r.Left + fx + half, r.Top + fy + half, "image (searched)");
             }
         }

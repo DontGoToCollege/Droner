@@ -28,7 +28,7 @@ At playback:
    One timeout (`Settings.WaitTimeoutMs`) covers the window and then the clicked thing: steps 3 and 4 are retried until something is found (`Locator.Patience`), and the stop key cancels. A covered window is brought forward after the first miss.
 2. Predict the point. Offsets near the left/top or right/bottom edge (outer third) keep their pixel distance to that edge; offsets in the middle scale proportionally; everything is scaled by the DPI ratio.
 3. If the element is useful (it has a name or id and covers less than 25% of the window), check the element at the predicted point (fast path); otherwise search the window's UIA tree (1.5 s cap) and pick the match nearest the prediction.
-4. Otherwise, try the image: first exactly at the prediction, then within about 220 px of it, then across the whole window. Accept a mean absolute difference of at most 20. The whole-window search runs only on the first and last try.
+4. Otherwise, try the image: first exactly at the prediction, then within about 220 px of it, then across the whole window. Accept a mean absolute difference of at most 20; among matches as good as the best (within 3, e.g. the same button on every row) take the one nearest the prediction. The whole-window search runs only on the first and last try.
 5. Still nothing: with a useful element the step **fails** (never a blind click). With only an image (canvas apps), give up after 1.5 s, click the predicted point and log it. With no clue, use the predicted point at once.
 
 Scroll steps only wait for the window.

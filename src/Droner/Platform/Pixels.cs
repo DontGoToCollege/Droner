@@ -73,32 +73,47 @@ public static class Pixels
         return (double)sum / count;
     }
 
+    /// <summary>The worst score that still counts as the recorded spot.</summary>
+    public const double Good = 20;
+    const double Tie = 3; // scores this close are the same picture, e.g. a delete button on every row
+
     /// <summary>
-    /// Best place for the needle inside the hay: its top-left corner and score (MaxValue = nothing close).
-    /// Coarse pass on every other pixel, giving up early on hopeless spots; then refines the best few at full detail.
+    /// Place for the needle inside the hay: its top-left corner and score (MaxValue = nothing close). Among places as
+    /// good as the best one, the one nearest (atX, atY), where the top-left corner is expected.
+    /// Coarse pass on every other pixel, giving up early on hopeless spots; then refines them at full detail.
     /// </summary>
-    public static (int X, int Y, double Score) Find(Gray hay, Gray n, int stride)
+    public static (int X, int Y, double Score) Find(Gray hay, Gray n, int stride, int atX, int atY)
     {
         if (hay.W < n.W || hay.H < n.H) return (0, 0, double.MaxValue);
-        var top = new List<(int x, int y, double s)>();
-        // Spots scoring worse than this can't become a match (accepted at 20), even when a stride of 2 lands 1 px off
+        // The best coarse spot per half-needle square, so every copy of a repeated icon stays in the running
+        var cells = new Dictionary<(int, int), (int x, int y, double s)>();
+        // Spots scoring worse than this can't become a match (accepted at Good), even when a stride of 2 lands 1 px off
         double worstKept = stride > 1 ? 60 : 40;
         for (int y = 0; y <= hay.H - n.H; y += stride)
             for (int x = 0; x <= hay.W - n.W; x += stride)
             {
                 double s = Score(hay, n, x, y, 2, worstKept);
                 if (s == double.MaxValue) continue;
-                top.Add((x, y, s));
-                if (top.Count > 6) { top.Sort((a, b) => a.s.CompareTo(b.s)); top.RemoveAt(top.Count - 1); worstKept = top[^1].s; }
+                var cell = (x / (n.W / 2), y / (n.H / 2));
+                if (!cells.TryGetValue(cell, out var had) || s < had.s) cells[cell] = (x, y, s);
             }
-        var best = (X: 0, Y: 0, Score: double.MaxValue);
-        foreach (var (cx, cy, _) in top) // refine around each coarse candidate at full detail
+        var found = new List<(int X, int Y, double Score)>();
+        double best = double.MaxValue;
+        foreach (var (cx, cy, _) in cells.Values.OrderBy(c => c.s)) // refine around each at full detail
+        {
+            var here = (X: 0, Y: 0, Score: double.MaxValue);
             for (int y = Math.Max(0, cy - stride); y <= Math.Min(hay.H - n.H, cy + stride); y++)
                 for (int x = Math.Max(0, cx - stride); x <= Math.Min(hay.W - n.W, cx + stride); x++)
                 {
-                    double s = Score(hay, n, x, y, 1, best.Score);
-                    if (s < best.Score) best = (x, y, s);
+                    double s = Score(hay, n, x, y, 1, Math.Min(here.Score, best + Tie));
+                    if (s < here.Score) here = (x, y, s);
                 }
-        return best;
+            if (here.Score == double.MaxValue) continue;
+            found.Add(here);
+            best = Math.Min(best, here.Score);
+        }
+        if (found.Count == 0) return (0, 0, double.MaxValue);
+        double limit = Math.Min(best + Tie, Math.Max(best, Good)); // a tie never turns a match into a miss
+        return found.Where(f => f.Score <= limit).MinBy(f => (long)(f.X - atX) * (f.X - atX) + (long)(f.Y - atY) * (f.Y - atY));
     }
 }
