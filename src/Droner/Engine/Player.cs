@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using Droner.Core;
 using Droner.Platform;
 
@@ -121,8 +122,12 @@ public static class Player
                 break;
             }
             case TypeStep t:
+                string text;
+                try { text = t.Reveal(); }
+                catch (Exception ex) when (ex is CryptographicException or FormatException)
+                { throw new StepFailed("This hidden text was saved by another Windows user or on another PC, so Droner can't read it. Edit the step and type it again."); }
                 if (t.In != null) Locator.EnsureFront(t.In, timeout, ct);
-                Input.Text(t.Text, ct);
+                Input.Text(text, ct);
                 break;
             case WaitStep w:
                 if (ct.WaitHandle.WaitOne(w.Ms)) ct.ThrowIfCancellationRequested();

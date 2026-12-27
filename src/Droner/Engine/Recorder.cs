@@ -48,6 +48,8 @@ public static class Recorder
     static readonly int[] modsAndButtons = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C, 1, 2, 4, 5, 6];
     static WinSnap? menuIn; // after an Alt tap: letters in this window are menu shortcuts, not text
     static long menuTick;
+    static int moves; // counts input that may move the keyboard focus
+    static Task check = Task.CompletedTask; // the running look at the focused box
 
     public static void Start(int stopKeyVk)
     {
@@ -58,6 +60,7 @@ public static class Recorder
         var fg = Win.Foreground();
         _ = Locator.Snap(fg); _ = Pixels.Encode(Pixels.Capture(0, 0, Pixels.Snip, Pixels.Snip));
         _ = CharOf(0x41, false, fg); _ = new KeyCombo(Hooks.CurrentMods(), 0x41).ToString();
+        _ = Task.Run(Uia.FocusedIsPassword); // the first UI Automation call is the slow one
         lastTick = Environment.TickCount64;
         Active = true;
     }
@@ -68,7 +71,41 @@ public static class Recorder
         Task[] waits;
         lock (steps) waits = [.. pending];
         Task.WaitAll(waits, 3000); // element lookups still running
-        lock (steps) return [.. steps];
+        lock (steps) { Seal(steps); return [.. steps]; }
+    }
+
+    /// <summary>
+    /// Encrypts what was typed into a password field: the focused box said so or never got checked, or a password
+    /// field was the last thing clicked (and no Tab, Enter or shortcut since).
+    /// </summary>
+    public static void Seal(IEnumerable<Step> recorded)
+    {
+        bool clicked = false;
+        foreach (var s in recorded)
+            switch (s)
+            {
+                case ClickStep c: clicked = c.At.Element?.IsPassword == true; break;
+                case KeysStep k when k.Keys is not ("Backspace" or "Delete" or "Left" or "Right" or "Home" or "End"): clicked = false; break;
+                case TypeStep t when t.Secret == null && (clicked || t.Password || !t.Normal): t.Hide(); break;
+            }
+    }
+
+    /// <summary>
+    /// Asks, off the hook thread, whether the text is going into a password field. The step's first look must say it
+    /// isn't, before anything could have moved the focus: otherwise the text is hidden, even if Enter came at once.
+    /// </summary>
+    static void CheckPassword(TypeStep t, bool first)
+    {
+        if (!first && !check.IsCompleted) return; // one look at a time is enough
+        int at = moves;
+        check = Task.Run(() =>
+        {
+            bool password = Uia.FocusedIsPassword();
+            bool sure = at == moves; // otherwise the focus may have left before we looked
+            if (password && (first || sure)) t.Password = true;
+            else if (first && sure) t.Normal = true;
+        });
+        lock (steps) pending.Add(check);
     }
 
     /// <summary>The wait between pressing Record and the first action isn't part of the recording.</summary>
@@ -109,6 +146,7 @@ public static class Recorder
 
         long now = Environment.TickCount64;
         var mods = Hooks.CurrentMods();
+        if (e.Vk is 0x09 or 0x0D or 0x1B || (mods & (Mods.Ctrl | Mods.Alt | Mods.Win)) != 0) moves++;
         var fg = Win.Foreground();
         if (Win.IsOurs(fg)) return false;
         var win = SnapOf(fg);
@@ -124,8 +162,13 @@ public static class Recorder
             if (ch != null)
             {
                 if (Last is TypeStep t && SameWin(t.In, win) && now - lastTick < 1500) // a longer pause may be something the app needed
-                { t.Text += ch; lastTick = now; }
-                else Add(new TypeStep { Text = ch, In = win, Delay = TakeDelay(now) });
+                { t.Text += ch; lastTick = now; CheckPassword(t, false); }
+                else
+                {
+                    var typed = new TypeStep { Text = ch, In = win, Delay = TakeDelay(now) };
+                    CheckPassword(typed, true);
+                    Add(typed);
+                }
                 return false;
             }
         }
@@ -142,6 +185,7 @@ public static class Recorder
     static void Tapped(int vk)
     {
         long now = Environment.TickCount64;
+        moves++;
         if (vk is 0x5B or 0x5C) { menuIn = null; AddKeys("Win", null, now); return; } // works from anywhere
         var fg = Win.Foreground();
         if (Win.IsOurs(fg)) return;
@@ -177,6 +221,7 @@ public static class Recorder
         var root = Win.RootAt(e.X, e.Y);
         if (Win.IsOurs(root)) return false;
         int vk = Hooks.ButtonVk(e);
+        if (Hooks.IsButtonDown(e)) moves++;
 
         if (e.Msg is WM_MOUSEWHEEL or WM_MOUSEHWHEEL)
         {

@@ -23,6 +23,7 @@ public static class Uia
                 ControlTypeId = c.ControlType?.Id ?? 0,
                 ControlType = Friendly(c.ControlType),
                 ClassName = c.ClassName ?? "",
+                IsPassword = c.IsPassword,
                 FracX = Math.Clamp((x - r.Left) / r.Width, 0, 1),
                 FracY = Math.Clamp((y - r.Top) / r.Height, 0, 1),
                 Width = (int)r.Width,
@@ -30,6 +31,13 @@ public static class Uia
             };
         }
         catch { return null; }
+    }
+
+    /// <summary>Is the box with the keyboard focus one that hides what's typed?</summary>
+    public static bool FocusedIsPassword()
+    {
+        try { return AutomationElement.FocusedElement?.Current.IsPassword == true; }
+        catch { return false; }
     }
 
     static string Friendly(ControlType? t) => t == null ? "" : t.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant() switch

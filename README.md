@@ -17,7 +17,7 @@ Get `Droner.exe` from the [Releases page](https://github.com/DontGoToCollege/Dro
 
 ## How to use it
 
-1. **Record:** open *Recordings*, press **Record**, do the task, then press **Pause** (or click Stop).
+1. **Record:** open *Recordings*, press **Record**, do the task, then press **Pause** (or click Stop). What you type into a password box is saved encrypted (only your Windows account on that PC can play it) and shows as ••••••. If Droner misses one, edit that step and set **Hide this text** to Yes.
 2. **Play:** press ▶ on the recording, or press **Hotkey…** to give it keys.
 3. **Radial menu:** open *Radial menus*, add a menu, add a slice for each recording, and choose the key to hold.
 4. Closing the window keeps Droner running in the tray so your hotkeys keep working. Right-click the tray icon to pause hotkeys or exit.

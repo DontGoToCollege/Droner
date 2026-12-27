@@ -222,9 +222,13 @@ public sealed class ActionEditor : Window
                 k.Keys = v[0]; k.Repeat = Math.Max(1, int.Parse(v[1])); s.Delay = int.Parse(v[2]);
                 return true;
             case TypeStep t:
-                v = Prompt.Show(this, "Type text", new("Text", t.Text, Prompt.Kind.Multi), new("Pause before (ms)", s.Delay.ToString(), Prompt.Kind.Number, Hint: delayHint));
+                bool hidden = t.Secret != null;
+                v = Prompt.Show(this, "Type text",
+                    new("Text", t.Text, Prompt.Kind.Multi, Hint: hidden ? "Hidden. Leave this empty to keep it, or type new text to replace it." : null),
+                    new("Hide this text", hidden ? "Yes" : "No", Prompt.Kind.Choice, ["No", "Yes"], "For passwords: saved encrypted, and only your Windows account on this PC can play it."),
+                    new("Pause before (ms)", s.Delay.ToString(), Prompt.Kind.Number, Hint: delayHint));
                 if (v == null) return false;
-                t.Text = v[0]; s.Delay = int.Parse(v[1]);
+                t.Edit(v[0], v[1] == "Yes"); s.Delay = int.Parse(v[2]);
                 return true;
             case WaitStep w:
                 v = Prompt.Show(this, "Wait", new Prompt.Field("Milliseconds", w.Ms.ToString(), Prompt.Kind.Number, Hint: "1000 = one second"));

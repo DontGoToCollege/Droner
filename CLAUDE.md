@@ -37,6 +37,8 @@ Clicks never activate a window unless another window covers the point. Keys and 
 
 Win or Alt tapped alone is recorded as the key `Win` / `Alt` (`ModTap` in `Recorder.cs`; a Win tap has no window). After an Alt tap, keys in that window are menu shortcuts, recorded as Keys steps, until Enter, Esc, a click, another window or 5 s without a key.
 
+Text recorded into a password field is kept only DPAPI-encrypted (`TypeStep.Secret`, `Text` empty): never log it, show it or write it plain. Detection is `Recorder.CheckPassword` (UIA `IsPassword` of the focused box, off the hook thread; unsure means hidden) plus the clicked box (`Recorder.Seal`).
+
 ## Code map (`src/Droner`)
 - `Platform/`: `Native` (P/Invoke), `Hooks` (low-level keyboard and mouse hooks on their own thread; physical modifier state), `Input` (SendInput, tagged with `Hooks.Magic` so Droner ignores its own input), `Win` (windows: info, z-order, bounds, activate, class normalizing), `Pixels` (screen capture and template matching).
 - `Core/`: `Model` (Library, ActionDef, steps, Target, hotkeys, radials; JSON polymorphic steps), `KeyCombo` (key names, parse/format), `Store` (load/save `Droner-Data\library.json` next to the exe, or `%LOCALAPPDATA%\Droner\Droner-Data` if that folder isn't writable; atomic write with `.bak`, which is loaded if library.json is unreadable), `Log`.
@@ -46,6 +48,7 @@ Win or Alt tapped alone is recorded as the key `Win` / `Alt` (`ModTap` in `Recor
 
 ## Rules of thumb
 - The hook callbacks must stay fast (Windows drops a hook that takes about 300 ms or more). No UIA or disk I/O in them; queue that work.
+- The hook watchdog compares Raw Input with what the hooks saw (not `GetLastInputInfo`, which counts input other programs' hooks swallow). Raw **keyboard** input deafens our own keyboard hook while Droner is in front, so it's registered only while another program is.
 - The **Pause** key stops recording and stops playback (`Settings.StopKey`).
 - Data must never be lost: `Store.Save` writes a temp file, then swaps it in, keeping `library.bak.json`.
 - Testing: `Droner.exe --selftest` (parsers, geometry, image matching, Lua/JS) and `--smoke` (starts, installs hooks, renders, exits; writes `Droner-Data\droner.log`). Real recording and playback needs real input: ask the owner (see the `pc-testing` skill).

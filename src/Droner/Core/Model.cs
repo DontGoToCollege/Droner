@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using Droner.Platform;
 
@@ -180,6 +182,7 @@ public sealed class ElementInfo
     public double FracY { get; set; } = 0.5;
     public int Width { get; set; }
     public int Height { get; set; }
+    public bool IsPassword { get; set; }
 }
 
 /// <summary>Everything recorded about a click spot, so playback can find it again.</summary>
@@ -258,8 +261,33 @@ public sealed class KeysStep : Step
 public sealed class TypeStep : Step
 {
     public string Text { get; set; } = "";
+    /// <summary>Set instead of Text for a password: encrypted so only this Windows user on this PC can read it.</summary>
+    public string? Secret { get; set; }
     public WinSnap? In { get; set; }
-    public override string Describe(Library lib) => $"Type “{ActionDef.Trim(Text.Replace("\n", "⏎"), 48)}”" + (In != null ? $" in {In.Describe()}" : "");
+    /// <summary>While recording: the focused box was confirmed to be an ordinary one / to hide what's typed.</summary>
+    [JsonIgnore] public bool Normal, Password;
+
+    public void Hide()
+    {
+        Secret = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(Text), null, DataProtectionScope.CurrentUser));
+        Text = "";
+    }
+
+    /// <summary>The text to type. Throws CryptographicException or FormatException if this user can't read it.</summary>
+    public string Reveal() =>
+        Secret == null ? Text : Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(Secret), null, DataProtectionScope.CurrentUser));
+
+    /// <summary>What the editor saves. It never shows hidden text, so an empty box keeps it.</summary>
+    public void Edit(string text, bool hide)
+    {
+        if (text.Length == 0 && Secret != null) return;
+        Secret = null;
+        Text = text;
+        if (hide && text.Length > 0) Hide();
+    }
+
+    public override string Describe(Library lib) =>
+        (Secret != null ? "Type ••••••" : $"Type “{ActionDef.Trim(Text.Replace("\n", "⏎"), 48)}”") + (In != null ? $" in {In.Describe()}" : "");
     public override string? AppName() => In == null ? null : Win.AppName(In.Exe);
 }
 

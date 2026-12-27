@@ -52,6 +52,25 @@ public static class SelfTest
         Check("wait: a picture alone gets a moment", Locator.Patience(false, true, 4200) == (1500, false) && Locator.Patience(false, true, 900) == (900, false));
         Check("wait: no clue, no wait", Locator.Patience(false, false, 4200) == (0, false));
 
+        // Passwords: never plain in the library
+        var pw = new TypeStep { Text = "hunter2-ÄÖ" };
+        pw.Hide();
+        var saved = System.Text.Json.JsonSerializer.Serialize<Step>(pw);
+        Check("password: saved encrypted, reads back", pw.Text == "" && !saved.Contains("hunter2") && Store.Clone<Step>(pw) is TypeStep back && back.Reveal() == "hunter2-ÄÖ" && back.Describe(new Library()) == "Type ••••••");
+        pw.Edit("", false);
+        Check("password: an empty edit keeps it", pw.Secret != null && pw.Reveal() == "hunter2-ÄÖ");
+        pw.Edit("new-one", true);
+        var replaced = pw.Secret != null && pw.Text == "" && pw.Reveal() == "new-one";
+        pw.Edit("plain", false);
+        Check("password: typing replaces it", replaced && pw.Secret == null && pw.Text == "plain");
+        ClickStep Box(bool password) => new() { At = new Target { Element = new ElementInfo { IsPassword = password } } };
+        TypeStep Typed(bool normal = true, bool password = false) => new() { Text = "x", Normal = normal, Password = password };
+        TypeStep user = Typed(), secret = Typed(password: true), unchecked_ = Typed(normal: false), clicked = Typed(), more = Typed(), after = Typed();
+        Recorder.Seal([Box(false), user, new KeysStep { Keys = "Tab" }, secret, new KeysStep { Keys = "Enter" }, unchecked_,
+            Box(true), clicked, new KeysStep { Keys = "Backspace" }, more, new KeysStep { Keys = "Tab" }, after]);
+        Check("password: hidden when the box says so, when unchecked, or after clicking a password box",
+            user.Text == "x" && after.Text == "x" && new[] { secret, unchecked_, clicked, more }.All(t => t.Secret != null && t.Text == ""));
+
         // Scroll with modifiers
         var ss = Store.Clone<Step>(new ScrollStep { Delta = 120, Mods = Mods.Ctrl });
         Check("scroll mods round-trip", ss is ScrollStep { Mods: Mods.Ctrl } && ss.Describe(new Library()).StartsWith("Ctrl+scroll up"));
