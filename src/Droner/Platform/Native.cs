@@ -59,8 +59,30 @@ public static class Native
     [DllImport("user32.dll")] public static extern int GetMessage(out MSG m, IntPtr hwnd, uint min, uint max);
     [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint threadId, uint msg, IntPtr w, IntPtr l);
     public const uint WM_APP = 0x8000;
-    [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize, dwTime; }
-    [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+    public const int WM_INPUT = 0xFF;
+    public const uint RIDEV_REMOVE = 1, RIDEV_INPUTSINK = 0x100, RID_INPUT = 0x10000003, RIM_TYPEMOUSE = 0, RIM_TYPEKEYBOARD = 1;
+    public const ushort RAW_MOUSE = 2, RAW_KEYBOARD = 6; // HID usages on the generic desktop page
+    public static readonly IntPtr HWND_MESSAGE = -3;
+    public const uint EVENT_SYSTEM_FOREGROUND = 3;
+    [StructLayout(LayoutKind.Sequential)] public struct RAWINPUTDEVICE { public ushort usUsagePage, usUsage; public uint dwFlags; public IntPtr hwndTarget; }
+    /// <summary>The x64 layout: a 24-byte header, then RAWMOUSE or RAWKEYBOARD.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 48)]
+    public struct RAWINPUT
+    {
+        public const uint HeaderSize = 24;
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(30)] public ushort vkey;    // keyboard
+        [FieldOffset(28)] public ushort buttons; // mouse
+        [FieldOffset(36)] public int dx;
+        [FieldOffset(40)] public int dy;
+    }
+    public delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterRawInputDevices(ref RAWINPUTDEVICE device, uint count, uint size);
+    [DllImport("user32.dll")] public static extern uint GetRawInputData(IntPtr h, uint command, out RAWINPUT data, ref uint size, uint headerSize);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc fn, uint pid, uint thread, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr CreateWindowEx(uint exStyle, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] public static extern IntPtr DispatchMessage(ref MSG m);
 
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 8;
     [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
