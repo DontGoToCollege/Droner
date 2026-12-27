@@ -1,4 +1,4 @@
-# Runs INSIDE the test PC only: the windows Droner is tested against, and small helpers. -Do target|cover|wpf|swallow|ui|freeze
+# Runs INSIDE the test PC only: the windows Droner is tested against, and small helpers. -Do target|cover|wpf|watch|swallow|ui|freeze
 param([string]$Do, [string]$Arg = '')
 if ($env:USERNAME -ne 'tester') { throw 'test PC only' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationFramework, UIAutomationClient, UIAutomationTypes
@@ -50,6 +50,15 @@ elseif ($Do -eq 'wpf') {
     $t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpan]::FromMilliseconds(200)
     $t.Add_Tick({ if (Test-Path C:\Test\resetwpf) { Remove-Item C:\Test\resetwpf; $b.Password = '' } }); $t.Start()
     [void]$w.ShowDialog()
+}
+elseif ($Do -eq 'watch') {
+    # what is in front and which control class has the keys, each time it changes (Win32 only: no UI Automation)
+    Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public static class W{[StructLayout(LayoutKind.Sequential)]struct G{public int size,flags;public IntPtr active,focus,capture,menu,move,caret;public int l,t,r,b;}[DllImport("user32")]static extern IntPtr GetForegroundWindow();[DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder s,int n);[DllImport("user32")]static extern bool GetGUIThreadInfo(uint t,ref G g);public static string Now(){var h=GetForegroundWindow();var t=new StringBuilder(200);GetWindowText(h,t,200);var g=new G();g.size=Marshal.SizeOf(typeof(G));GetGUIThreadInfo(0,ref g);var c=new StringBuilder(200);GetClassName(g.focus,c,200);return "front=''"+t+"'' focus="+c;}}'
+    $last = ''
+    for ($i = 0; $i -lt 400 -and -not (Test-Path C:\Test\stopwatch); $i++) {
+        $now = [W]::Now(); if ($now -ne $last) { Add-Content C:\Test\watch.log "$((Get-Date).ToString('HH:mm:ss.fff')) $now"; $last = $now }
+        Start-Sleep -Milliseconds 250
+    }
 }
 elseif ($Do -eq 'swallow') {
     # another program's newer hook that eats keys (what AutoHotkey does with its hotkeys)

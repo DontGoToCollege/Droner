@@ -1,6 +1,7 @@
 # Recording and playback for real, on the Hyper-V test PC (never on this one): password boxes, identical icons,
 # scroll and click into a covered window, the picture fallback, Pause, and the hook watchdog. Ends "PLAYBACK VM: N bad".
-param([string]$Exe = "$PSScriptRoot\..\..\publish\test\Droner.exe")
+# -Repair runs only what 0.1.5's first run failed (with the password checks on the same recording).
+param([string]$Exe = "$PSScriptRoot\..\..\publish\test\Droner.exe", [switch]$Repair)
 $ErrorActionPreference = 'Stop'
 $module = 'G:\TestPC\TestPC.psm1', 'C:\TestPC\TestPC.psm1' | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $module) { 'CANNOT TEST: no test PC on this computer'; exit 1 }
@@ -26,33 +27,58 @@ function Start-Droner {
     while ((LogCount 'starting') -le $was) { if ((Get-Date) -gt $until) { throw 'CANNOT TEST: Droner did not start' }; Start-Sleep -Milliseconds 500 }
     Start-Sleep 4
 }
-function Stop-Droner { Start-TestApp C:\Test\Droner.exe '--quit'; Start-Sleep 4 }
+function Stop-Droner {
+    Start-TestApp C:\Test\Droner.exe '--quit'
+    $until = (Get-Date).AddSeconds(20)
+    while (Vm { [bool](Get-Process Droner -ErrorAction SilentlyContinue) }) {
+        if ((Get-Date) -gt $until) { Check 'Droner quits when asked' $false; Dump; Vm { Stop-Process -Name Droner -Force }; break }
+        Start-Sleep 1
+    }
+}
+# what was recorded, without the hidden text
+function Steps($recording) {
+    $recording.Steps | ForEach-Object {
+        $el = $_.At.Element
+        "     step $($_.kind) $(if ($_.Secret) { '<hidden>' } else { "$($_.Text)$($_.Keys)" }) in='$($_.In.Title)$($_.At.Window.Title)'$(if ($el) { " on=$($el.ControlType) pw=$($el.IsPassword)" })"
+    }
+}
+function Dump {
+    '     --- droner.log'; Vm { Get-Content C:\Test\Droner-Data\droner.log -Tail 45 -ErrorAction SilentlyContinue }
+    '     --- in front'; Vm { Get-Content C:\Test\watch.log -Tail 45 -ErrorAction SilentlyContinue }
+}
 function Save-Lib($lib) { Vm { param($j) Set-Content C:\Test\Droner-Data\library.json $j -Encoding UTF8 } ($lib | ConvertTo-Json -Depth 12) }
 $enter = 0x0D; $tab = 0x09; $pause = 0x13; $F = @{ 2 = 0x71; 3 = 0x72; 4 = 0x73; 6 = 0x75; 7 = 0x76; 8 = 0x77; 9 = 0x78 }
 
 Enter-TestPC 'Droner playback check'
 try {
     [void](Copy-ToTestPC (Resolve-Path $Exe).Path); [void](Copy-ToTestPC "$PSScriptRoot\vm-app.ps1")
-    Vm { Set-Content C:\Test\pw.html '<html><head><title>web</title></head><body style="margin:0"><input id=u style="width:100%;height:45vh;font-size:30px"><input id=p type=password style="width:100%;height:45vh;font-size:30px"><script>oninput=()=>document.title="web u="+u.value+" p="+p.value</script></body></html>' }
+    Vm { Set-Content C:\Test\pw.html '<html><head><title>web</title></head><body style="margin:0"><input id=u style="width:100%;height:45vh;font-size:30px"><input id=p type=password style="width:100%;height:45vh;font-size:30px"><script>oninput=()=>document.title="web u="+u.value+" p="+(p.value=="WebSecret7"?"ok":p.value.length)</script></body></html>' }
     App target; App wpf
     Start-TestApp 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' '--app=file:///C:/Test/pw.html --no-first-run --no-default-browser-check --window-position=1000,60 --window-size=700,500'
     if (-not (Wait-Has C:\Test\at.txt 'blank' 60)) { throw 'CANNOT TEST: the target window did not open' }
     $at = @{}; Vm { Get-Content C:\Test\at.txt } | ForEach-Object { $n, $x, $y = $_ -split ' '; $at[$n] = @([int]$x, [int]$y) }
     Start-Sleep 6
     Start-Droner
+    App watch
 
     # ---- record for real ----
     if (-not ((Ui 'invoke|Record') -match '^invoked')) { throw 'CANNOT TEST: no Record button' }
     Start-Sleep 3
     Invoke-TestClick $at.plain[0] $at.plain[1]; Start-Sleep 1; Type-Keys 'plain1'; Send-TestKeys $tab; Start-Sleep 1
     Type-Keys 'Secret123'; Send-TestKeys $enter; Start-Sleep 2
-    Invoke-TestClick 1000 720; Start-Sleep 1; Type-Keys 'Wpf999pw'; Start-Sleep 2
+    # twice: the first click may only bring the window forward
+    Invoke-TestClick 1000 720; Start-Sleep 1; Invoke-TestClick 1000 720; Start-Sleep 1; Type-Keys 'Wpf999pw'; Start-Sleep 2
     Invoke-TestClick 1350 200; Start-Sleep 2; Type-Keys 'web1'; Send-TestKeys $tab; Start-Sleep 1; Type-Keys 'WebSecret7'; Send-TestKeys $enter; Start-Sleep 2
     Save-TestScreen "$env:TEMP\droner-vm.png"
     Invoke-TestClick $at.row7[0] $at.row7[1]; Start-Sleep 2
     Send-TestKeys $pause; Start-Sleep 4; Send-TestKeys $enter
     if (-not (Wait-Has C:\Test\Droner-Data\library.json 'Recording 1' 20)) { Ui 'windows' | Select-Object -First 30; throw 'CANNOT TEST: the recording was not saved' }
+    Flag stopwatch
     $lib = (Vm { Get-Content C:\Test\Droner-Data\library.json -Raw }) | ConvertFrom-Json
+    Steps $lib.Recordings[0]
+    # a box that never got the keys would make its password checks prove nothing
+    Check 'setup: the WPF box got the keys' (Has C:\Test\wpf.txt 'wpf=Wpf999pw$')
+    Check 'setup: the Edge boxes got the keys' (Has C:\Test\watch.log 'web u=web1 p=ok')
     $typed = @($lib.Recordings[0].Steps | Where-Object { $_.kind -eq 'type' })
     "     recorded: $(($typed | ForEach-Object { if ($_.Secret) { '<hidden>' } else { $_.Text } }) -join ' | ')"
     if ($typed.Count -lt 5) { throw 'CANNOT TEST: the typed text was not recorded, so the password checks would prove nothing' }
@@ -81,11 +107,13 @@ try {
     Save-Lib $lib
     Vm { Remove-Item C:\Test\target.log, C:\Test\wpf.txt -ErrorAction SilentlyContinue }
     Flag reset; Flag resetwpf; Start-Droner
+    Vm { Remove-Item C:\Test\stopwatch -ErrorAction SilentlyContinue }; App watch
     Send-TestKeys $F[2]; [void](Wait-Has C:\Test\target.log '^row' 40); Start-Sleep 2
     Check 'playback types the hidden password (Win32)' ((State pw) -eq 'Secret123') "pw='$(State pw)' plain='$(State plain)'"
     Check 'playback types the hidden password (WPF)' (Has C:\Test\wpf.txt 'wpf=Wpf999pw$')
     Check 'identical icons: the one that was clicked (row 7 of 12)' (Has C:\Test\target.log '^row 7$') "got $(Seen)"
 
+    if (-not $Repair) {
     # ---- covered window ----
     foreach ($case in @(@{ k = 3; want = '^wheel'; name = 'scroll reaches a covered window' }, @{ k = 4; want = '^go$'; name = 'click brings a covered window forward' })) {
         Vm { Remove-Item C:\Test\target.log -ErrorAction SilentlyContinue }
@@ -118,13 +146,15 @@ try {
     [void](Wait-Has C:\Test\swallow.txt 'off' 20)
     Check "another program eating keys doesn't make Droner reinstall its hooks" ((LogCount 'reinstalling') -eq $was) "$((LogCount 'reinstalling') - $was) reinstalls"
 
+    }
     Start-TestApp C:\Test\Droner.exe; Start-Sleep 4   # a second start brings Droner's own window to the front
     Vm { Remove-Item C:\Test\target.log -ErrorAction SilentlyContinue }
     Send-TestKeys $F[4]
     Check 'a hotkey works while Droner itself is in front' (Wait-Has C:\Test\target.log '^go$' 12)
 
     $was = LogCount 'reinstalling'
-    Invoke-TestClick $at.blank[0] $at.blank[1]; Start-Sleep 1
+    # the part of the target Droner's window doesn't cover: with Droner in front, a dropped keyboard hook isn't noticed
+    Invoke-TestClick 300 700; Start-Sleep 1
     Vm { Remove-Item C:\Test\freeze.txt -ErrorAction SilentlyContinue }
     App freeze
     if (-not (Wait-Has C:\Test\freeze.txt 'frozen' 30)) { 'FAIL could not hold the hook thread still'; $script:bad++ }
@@ -132,15 +162,18 @@ try {
     Flag thaw; [void](Wait-Has C:\Test\freeze.txt 'thawed' 30); Start-Sleep 3
     1..4 | ForEach-Object { Send-TestKeys 0x41; Start-Sleep 1 }
     Start-Sleep 8
-    Check 'a dropped hook is put back' ((LogCount 'reinstalling') -gt $was)
+    $dropped = (LogCount 'reinstalling') -gt $was
+    Check 'a dropped hook is put back' $dropped '(if Windows never dropped it, this is CANNOT TEST)'
     Vm { Remove-Item C:\Test\target.log -ErrorAction SilentlyContinue }
     Send-TestKeys $F[4]
-    Check 'hotkeys work afterwards' (Wait-Has C:\Test\target.log '^go$' 12)
+    Check 'hotkeys work afterwards' ((Wait-Has C:\Test\target.log '^go$' 12) -and $dropped) $(if (-not $dropped) { 'CANNOT TEST: no drop to recover from' })
+    if ($script:bad) { Dump }
 
     # ---- a Start menu search with Enter at once: ordinary text stays readable ----
     [void](Ui 'invoke|Record'); Start-Sleep 3
     Send-TestKeys 0x5B; Start-Sleep 2; Type-Keys 'notepad'; Send-TestKeys $enter; Start-Sleep 3; Send-TestKeys $pause; Start-Sleep 4; Send-TestKeys $enter
     Check 'a Start menu search (Enter at once) stays readable' (Wait-Has C:\Test\Droner-Data\library.json '"Text":\s*"notepad"' 20)
+    ((Vm { Get-Content C:\Test\Droner-Data\library.json -Raw }) | ConvertFrom-Json).Recordings | Select-Object -Skip 1 | ForEach-Object { Steps $_ }
 
     # ---- the script editor asks before throwing changes away ----
     Stop-Droner
@@ -160,6 +193,6 @@ try {
         Check 'No keeps the editor, Yes closes it' ($kept -and $gone) "kept=$kept closed=$gone"
     }
 }
-finally { Exit-TestPC }
+finally { if ($script:bad) { try { Dump } catch { "     (no log: $_)" } }; Exit-TestPC }
 "PLAYBACK VM: $script:bad bad"
 exit [int]($script:bad -gt 0)
