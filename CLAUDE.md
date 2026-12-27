@@ -51,7 +51,7 @@ Text recorded into a password field is kept only DPAPI-encrypted (`TypeStep.Secr
 - The hook watchdog compares Raw Input with what the hooks saw (not `GetLastInputInfo`, which counts input other programs' hooks swallow). Raw **keyboard** input deafens our own keyboard hook while Droner is in front, so it's registered only while another program is.
 - The **Pause** key stops recording and stops playback (`Settings.StopKey`).
 - Data must never be lost: `Store.Save` writes a temp file, then swaps it in, keeping `library.bak.json`.
-- Testing: `Droner.exe --selftest` (parsers, geometry, image matching, Lua/JS) and `--smoke` (starts, installs hooks, renders, exits; writes `Droner-Data\droner.log`). Real recording and playback needs real input: ask the owner (see the `pc-testing` skill).
+- Testing: `Droner.exe --selftest` (parsers, geometry, image matching, Lua/JS) and `--smoke` (starts, installs hooks, renders, exits; writes `Droner-Data\droner.log`). Real recording and playback needs real input: `tools\tests\playback-vm.ps1` on the Hyper-V test PC (see the `pc-testing` skill).
 
 ## Build and release
 - `.\publish.ps1` builds a self-contained single-file x64 exe into `dist\`, copies it to the root and to `Versions\Archive\Droner-<version>.exe`, and refuses a version that's already archived. Use `.\publish.ps1 -Test` for a scratch build (not archived). The version lives only in `src/Droner/Droner.csproj` (`App.Version` reads it from the build). `Droner.exe --quit` closes the running copy cleanly before a new build replaces it.
