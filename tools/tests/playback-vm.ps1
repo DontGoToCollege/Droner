@@ -53,7 +53,8 @@ function Press-F5 { $was = LogCount 'notify: hk'; Send-TestKeys 0x74; $until = (
 function Test-Swallow {
     $was = LogCount 'reinstalling'
     Vm { Remove-Item C:\Test\swallow.txt -ErrorAction SilentlyContinue }
-    App swallow 16000; [void](Wait-Has C:\Test\swallow.txt 'on' 30)
+    App swallow 16000
+    if (-not (Wait-Has C:\Test\swallow.txt 'on' 30)) { 'CANNOT TEST: the key-eating helper did not start'; $script:bad++; return }
     1..8 | ForEach-Object { Send-TestKeys 0x41; Start-Sleep -Milliseconds 1200 }
     [void](Wait-Has C:\Test\swallow.txt 'off' 20)
     Check "another program eating keys doesn't make Droner reinstall its hooks" ((LogCount 'reinstalling') -eq $was) "$((LogCount 'reinstalling') - $was) reinstalls"
