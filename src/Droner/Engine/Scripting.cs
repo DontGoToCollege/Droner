@@ -39,8 +39,8 @@ public sealed class ScriptApi(Library lib, CancellationToken ct, int depth)
 
     public Dictionary<string, ApiFn> Functions() => new()
     {
-        ["press"] = a => { Check(); foreach (var c in KeyCombo.ParseSequence(S(a, 0))) { Input.Combo(c); Thread.Sleep(10); } return null; },
-        ["type"] = a => { Check(); Input.Text(S(a, 0)); return null; },
+        ["press"] = a => { Check(); foreach (var c in KeyCombo.ParseSequence(S(a, 0))) { Check(); Input.Combo(c); Thread.Sleep(10); } return null; },
+        ["type"] = a => { Check(); Input.Text(S(a, 0), ct); return null; },
         ["click"] = a => Click(a, MouseButton.Left, 1),
         ["doubleclick"] = a => Click(a, MouseButton.Left, 2),
         ["rightclick"] = a => Click(a, MouseButton.Right, 1),
@@ -174,8 +174,10 @@ public static class Scripting
         Lang.PowerShell => """
             # PowerShell (runs hidden). Good for files, programs and system settings.
             # Anything written to the error stream stops the action and shows the message.
+            # Normal output goes to Droner's log.
 
-            Get-ChildItem "$env:USERPROFILE\Downloads" -Filter *.tmp | Remove-Item
+            $free = (Get-PSDrive C).Free / 1GB
+            Write-Output ("Free space on C: {0:N0} GB" -f $free)
             """,
         _ => "",
     };

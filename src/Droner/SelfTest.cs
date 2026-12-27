@@ -28,10 +28,42 @@ public static class SelfTest
         Check("parse Ctrl+Shift+S", KeyCombo.TryParse("ctrl+shift+s", out var c) && c.Mods == (Mods.Ctrl | Mods.Shift) && c.Vk == 'S' && c.ToString() == "Ctrl+Shift+S");
         Check("parse mouse button", KeyCombo.TryParse("Alt+XButton1", out var m) && m.IsMouse && m.ToString() == "Alt+XButton1");
         Check("parse minus key", KeyCombo.TryParse("Ctrl+-", out var mi) && mi.Vk == 0xBD);
+        Check("comma survives a key sequence", KeyCombo.ParseSequence(new KeyCombo(Mods.Ctrl, 0xBC).ToString()) is [{ Vk: 0xBC }]);
         Check("reject two keys", !KeyCombo.TryParse("a+b", out _));
         Check("sequence", KeyCombo.ParseSequence("ctrl+a ctrl+c enter").Count == 3);
         bool threw = false; try { KeyCombo.ParseSequence("ctrl+nope"); } catch (ArgumentException) { threw = true; }
         Check("bad key name explains itself", threw);
+
+        // Win or Alt tapped on their own
+        foreach (var (key, code) in new[] { ("Win", 0x5B), ("Alt", 0xA4) })
+            Check($"parse lone {key}", KeyCombo.TryParse(key.ToLowerInvariant(), out var lone) && lone is { Mods: Mods.None } && lone.Vk == code && lone.ToString() == key);
+        Check("reject two lone modifiers", !KeyCombo.TryParse("ctrl+win", out _) && !KeyCombo.TryParse("ctrl", out _));
+        var tap = new ModTap();
+        int Tap(params (int vk, bool down)[] keys) { int got = 0; foreach (var (vk, down) in keys) got += tap.Key(vk, down, false); return got; }
+        Check("tap: Win down and up", Tap((0x5B, true), (0x5B, true), (0x5B, false)) == 0x5B);
+        Check("tap: Win+E isn't one", Tap((0x5B, true), ('E', true), ('E', false), (0x5B, false)) == 0);
+        tap.Key(0xA4, true, false); tap.Spoil(); tap.Key(0xA4, true, false);
+        Check("tap: Alt+click isn't one, even with auto-repeat", tap.Key(0xA4, false, false) == 0);
+        tap.Key(0xA4, true, true);
+        Check("tap: Ctrl+Alt isn't one", tap.Key(0xA4, false, false) == 0);
+
+        // Waiting for the clicked thing
+        Check("wait: a control gets the whole time left and is never clicked blind", Locator.Patience(true, true, 4200) == (4200, true));
+        Check("wait: a picture alone gets a moment", Locator.Patience(false, true, 4200) == (1500, false) && Locator.Patience(false, true, 900) == (900, false));
+        Check("wait: no clue, no wait", Locator.Patience(false, false, 4200) == (0, false));
+
+        // Scroll with modifiers
+        var ss = Store.Clone<Step>(new ScrollStep { Delta = 120, Mods = Mods.Ctrl });
+        Check("scroll mods round-trip", ss is ScrollStep { Mods: Mods.Ctrl } && ss.Describe(new Library()).StartsWith("Ctrl+scroll up"));
+
+        Check("recording: no pause before the first step", Recorder.Pause(0, 2500) == 0 && Recorder.Pause(1, 2500) == 2500 && Recorder.Pause(1, 9000) == 3000);
+
+        // Stop key inside long typing (only "\r", which is never sent, so a failure types nothing)
+        bool typingStopped = false;
+        try { Input.Text("\r\r", new CancellationToken(true)); } catch (OperationCanceledException) { typingStopped = true; }
+        Check("stop key breaks off long typing", typingStopped);
+
+        Check("PowerShell starter changes no files", !System.Text.RegularExpressions.Regex.IsMatch(Scripting.Starter(Lang.PowerShell), @"(Remove|Set|New|Move|Clear|Rename)-\w+|\bdel\b|\brm\b"));
 
         // Window classes
         Check("class: hex stripped", Win.NormClass("Afx:00400000:8:00010003:00000000:0") == Win.NormClass("Afx:00A30000:8:00010005:00000000:0"));

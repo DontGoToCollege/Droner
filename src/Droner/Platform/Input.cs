@@ -53,10 +53,11 @@ public static class Input
         Send([.. list]);
     }
 
-    public static void Text(string text)
+    public static void Text(string text, CancellationToken ct)
     {
         foreach (var ch in text)
         {
+            ct.ThrowIfCancellationRequested(); // between characters, so no key is ever left down
             if (ch == '\r') continue;
             if (ch == '\n') { Combo(new KeyCombo(Mods.None, 0x0D)); continue; }
             if (ch == '\t') { Combo(new KeyCombo(Mods.None, 0x09)); continue; }

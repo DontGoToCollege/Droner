@@ -106,7 +106,9 @@ public static class Player
                 Locator.CheckElevation(h);
                 var (x, y) = Locator.Predict(s.At, Win.Bounds(h), Win.DpiOf(h));
                 Input.MoveTo(x, y); Thread.Sleep(15);
-                Input.Wheel(s.Delta, s.Horizontal);
+                Input.HoldMods(s.Mods, false);
+                try { Input.Wheel(s.Delta, s.Horizontal); Thread.Sleep(s.Mods == Mods.None ? 0 : 15); }
+                finally { Input.HoldMods(s.Mods, true); }
                 break;
             }
             case KeysStep k:
@@ -114,12 +116,12 @@ public static class Player
                 if (k.In != null) Locator.EnsureFront(k.In, timeout, ct);
                 var combos = KeyCombo.ParseSequence(k.Keys);
                 for (int r = 0; r < Math.Max(1, k.Repeat); r++)
-                    foreach (var c in combos) { Input.Combo(c); Thread.Sleep(10); }
+                    foreach (var c in combos) { ct.ThrowIfCancellationRequested(); Input.Combo(c); Thread.Sleep(10); }
                 break;
             }
             case TypeStep t:
                 if (t.In != null) Locator.EnsureFront(t.In, timeout, ct);
-                Input.Text(t.Text);
+                Input.Text(t.Text, ct);
                 break;
             case WaitStep w:
                 if (ct.WaitHandle.WaitOne(w.Ms)) ct.ThrowIfCancellationRequested();
@@ -141,7 +143,7 @@ public static class Player
     }
 
     /// <summary>Clicks go to whatever is on top at that spot: only bring the window forward when something else covers it.</summary>
-    static void BringIfCovered(Located at)
+    internal static void BringIfCovered(Located at)
     {
         var top = Win.RootAt(at.X, at.Y);
         if (top == at.Hwnd) return;

@@ -5,6 +5,30 @@ using static Droner.Platform.Native;
 
 namespace Droner.Engine;
 
+/// <summary>Spots Win or Alt tapped on its own: down, then up, with nothing else in between.</summary>
+public sealed class ModTap
+{
+    public int Held { get; private set; }
+    bool clean;
+
+    public void Spoil() => clean = false;
+
+    /// <summary>Returns the key that was just tapped, or 0. otherHeld: another modifier or a mouse button is down.</summary>
+    public int Key(int vk, bool down, bool otherHeld)
+    {
+        if (!down)
+        {
+            if (vk != Held) return 0;
+            Held = 0;
+            return clean ? vk : 0;
+        }
+        if (vk == Held) return 0; // auto-repeat
+        if (vk is 0x5B or 0x5C or 0x12 or 0xA4 or 0xA5 && !otherHeld) { Held = vk; clean = true; }
+        else clean = false;
+        return 0;
+    }
+}
+
 /// <summary>Turns the user's real clicks and keys into steps. Runs inside the hook: anything slow is queued.</summary>
 public static class Recorder
 {
@@ -20,9 +44,15 @@ public static class Recorder
     record Down(int Vk, int X, int Y, long Tick, Target Target, Mods Mods);
     static Down? down;
 
+    static ModTap tap = new();
+    static readonly int[] modsAndButtons = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C, 1, 2, 4, 5, 6];
+    static WinSnap? menuIn; // after an Alt tap: letters in this window are menu shortcuts, not text
+    static long menuTick;
+
     public static void Start(int stopKeyVk)
     {
         lock (steps) { steps.Clear(); pending.Clear(); down = null; }
+        tap = new(); menuIn = null;
         stopVk = stopKeyVk;
         // Run the hook's code paths once here, so the first recorded click isn't slowed by JIT and the hook isn't dropped
         var fg = Win.Foreground();
@@ -41,9 +71,14 @@ public static class Recorder
         lock (steps) return [.. steps];
     }
 
+    /// <summary>The wait between pressing Record and the first action isn't part of the recording.</summary>
+    public static int Pause(int stepsSoFar, long gap) => stepsSoFar == 0 ? 0 : (int)Math.Clamp(gap, 0, 3000);
+
     static int TakeDelay(long tick)
     {
-        var d = (int)Math.Clamp(tick - lastTick, 0, 3000);
+        int count;
+        lock (steps) count = steps.Count;
+        var d = Pause(count, tick - lastTick);
         lastTick = tick;
         return d;
     }
@@ -64,6 +99,12 @@ public static class Recorder
     {
         if (!Active || e.Ours) return false;
         if (e.Vk == stopVk) { if (e.Down) StopRequested?.Invoke(); return true; }
+        // Not Hooks.CurrentMods() here: Windows doesn't count the key being handled as down yet
+        bool other = false;
+        foreach (var vk in modsAndButtons)
+            if (vk != e.Vk && (GetAsyncKeyState(vk) & 0x8000) != 0) { other = true; break; }
+        int tapped = tap.Key(e.Vk, e.Down, other);
+        if (tapped != 0) Tapped(tapped);
         if (!e.Down || KeyNames.IsModifier(e.Vk)) return false;
 
         long now = Environment.TickCount64;
@@ -72,7 +113,12 @@ public static class Recorder
         if (Win.IsOurs(fg)) return false;
         var win = SnapOf(fg);
 
-        if ((mods & (Mods.Ctrl | Mods.Alt | Mods.Win)) == 0)
+        // The menu stays open until Enter or Esc, another window, a click (see OnMouse) or a long pause
+        bool inMenu = menuIn != null && SameWin(menuIn, win) && now - menuTick < 5000;
+        if (inMenu && e.Vk is not (0x0D or 0x1B)) menuTick = now;
+        else menuIn = null;
+
+        if ((mods & (Mods.Ctrl | Mods.Alt | Mods.Win)) == 0 && !inMenu)
         {
             var ch = CharOf(e.Vk, mods.HasFlag(Mods.Shift), fg);
             if (ch != null)
@@ -83,10 +129,26 @@ public static class Recorder
                 return false;
             }
         }
-        var keys = new KeyCombo(mods, e.Vk).ToString();
-        if (Last is KeysStep k && k.Keys == keys && SameWin(k.In, win) && now - lastTick < 1500) { k.Repeat++; lastTick = now; }
-        else Add(new KeysStep { Keys = keys, In = win, Delay = TakeDelay(now) });
+        AddKeys(new KeyCombo(mods, e.Vk).ToString(), win, now);
         return false;
+    }
+
+    static void AddKeys(string keys, WinSnap? win, long now)
+    {
+        if (Last is KeysStep k && k.Keys == keys && (win == null ? k.In == null : SameWin(k.In, win)) && now - lastTick < 1500) { k.Repeat++; lastTick = now; }
+        else Add(new KeysStep { Keys = keys, In = win, Delay = TakeDelay(now) });
+    }
+
+    static void Tapped(int vk)
+    {
+        long now = Environment.TickCount64;
+        if (vk is 0x5B or 0x5C) { menuIn = null; AddKeys("Win", null, now); return; } // works from anywhere
+        var fg = Win.Foreground();
+        if (Win.IsOurs(fg)) return;
+        var win = SnapOf(fg);
+        menuIn = menuIn == null ? win : null; // a second tap closes the menu
+        menuTick = now;
+        AddKeys("Alt", win, now);
     }
 
     static bool SameWin(WinSnap? a, WinSnap b) => a != null && a.Exe == b.Exe && Win.NormClass(a.Class) == Win.NormClass(b.Class);
@@ -110,6 +172,7 @@ public static class Recorder
     public static bool OnMouse(MouseEvent e)
     {
         if (!Active || e.Ours) return false;
+        tap.Spoil(); menuIn = null;
         long now = Environment.TickCount64;
         var root = Win.RootAt(e.X, e.Y);
         if (Win.IsOurs(root)) return false;
@@ -119,9 +182,10 @@ public static class Recorder
         {
             int delta = (short)(e.Data >> 16);
             bool horiz = e.Msg == WM_MOUSEHWHEEL;
-            if (Last is ScrollStep s && s.Horizontal == horiz && Math.Sign(s.Delta) == Math.Sign(delta) && now - lastTick < 700 && s.At.Window.Exe == Win.Info(root).Exe)
+            var mods = Hooks.CurrentMods();
+            if (Last is ScrollStep s && s.Mods == mods && s.Horizontal == horiz && Math.Sign(s.Delta) == Math.Sign(delta) && now - lastTick < 700 && s.At.Window.Exe == Win.Info(root).Exe)
             { s.Delta += delta; lastTick = now; }
-            else Add(new ScrollStep { Delta = delta, Horizontal = horiz, At = new Target { Window = SnapOf(root), X = e.X, Y = e.Y }, Delay = TakeDelay(now) });
+            else Add(new ScrollStep { Mods = mods, Delta = delta, Horizontal = horiz, At = new Target { Window = SnapOf(root), X = e.X, Y = e.Y }, Delay = TakeDelay(now) });
             return false;
         }
 

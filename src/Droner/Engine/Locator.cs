@@ -95,30 +95,78 @@ public static class Locator
         return (now.Left + Axis(ox, w0, now.Width), now.Top + Axis(oy, h0, now.Height));
     }
 
+    /// <summary>
+    /// How long to keep looking for the clicked thing, and whether never finding it stops the action.
+    /// A named control is worth the whole wait and is never clicked blind. A picture alone may legitimately differ
+    /// (canvas apps), so it gets a moment and then the predicted spot. With no clue there's nothing to wait for.
+    /// </summary>
+    public static (int Ms, bool MustFind) Patience(bool element, bool image, int leftMs) =>
+        element ? (Math.Max(0, leftMs), true) : (image ? Math.Clamp(leftMs, 0, 1500) : 0, false);
+
+    /// <summary>Waits for the window, then for the thing that was clicked in it; both share one timeout.</summary>
     public static Located Resolve(Target t, int timeoutMs, CancellationToken ct)
     {
+        long start = Environment.TickCount64;
         var hwnd = FindWindow(t.Window, timeoutMs, ct);
         if (hwnd == IntPtr.Zero)
             throw new StepFailed($"The {t.Window.Describe()} window didn't appear within {timeoutMs / 1000.0:0.#} s.");
-        var r = Win.Bounds(hwnd);
-        int dpi = Win.DpiOf(hwnd);
-        var (px, py) = Predict(t, r, dpi);
-        double k = t.Window.Dpi > 0 ? dpi / (double)t.Window.Dpi : 1;
-
-        // 1. The UI element, if it's identifiable
+        CheckElevation(hwnd); // before waiting for something an admin window won't show us
+        var img = Pixels.Decode(t.Image);
+        if (img != null && !Pixels.HasDetail(img)) img = null;
         var e = t.Element;
-        if (Uia.Useful(e, r.Width * r.Height))
+        long until = 0;
+        bool mustFind = false, pictured = false;
+        for (bool first = true; ; first = false)
+        {
+            ct.ThrowIfCancellationRequested();
+            var r = Win.Bounds(hwnd);
+            int dpi = Win.DpiOf(hwnd);
+            var (px, py) = Predict(t, r, dpi);
+            double k = t.Window.Dpi > 0 ? dpi / (double)t.Window.Dpi : 1;
+            var element = Uia.Useful(e, r.Width * r.Height) ? e : null;
+            var pic = k > 0.9 && k < 1.1 ? img : null;
+            if (first)
+            {
+                var (ms, must) = Patience(element != null, pic != null, (int)(start + timeoutMs - Environment.TickCount64));
+                until = Environment.TickCount64 + ms;
+                mustFind = must;
+                pictured = pic != null;
+            }
+            bool last = Environment.TickCount64 >= until;
+            // the whole-window image search is slow: only on the first and the last try
+            if (Look(hwnd, r, k, px, py, element, pic, first || last, ct) is { } hit) return hit;
+            if (last)
+            {
+                if (!Native.IsWindow(hwnd)) throw new StepFailed($"The {t.Window.Describe()} window closed before Droner could click in it.");
+                if (mustFind)
+                {
+                    var what = e!.Name.Length > 0 ? t.Describe() : $"the control “{e.AutomationId}”";
+                    throw new StepFailed($"{what} didn't show up in {t.Window.Describe()} within {timeoutMs / 1000.0:0.#} s, so Droner didn't click.");
+                }
+                if (pictured) Log.Info($"Didn't find the picture of {t.Describe()} in {t.Window.Describe()}: clicking where it should be.");
+                return new(hwnd, px, py, "position");
+            }
+            // a covered window can't be seen, so it would never be found
+            if (first) Player.BringIfCovered(new(hwnd, px, py, ""));
+            ct.WaitHandle.WaitOne(100);
+            var now = FindWindow(t.Window, 0, ct); // a splash screen may have given way to the real window
+            if (now != IntPtr.Zero) hwnd = now;
+        }
+    }
+
+    /// <summary>One try: the UI element, then the picture around the click.</summary>
+    static Located? Look(IntPtr hwnd, Native.RECT r, double k, int px, int py, ElementInfo? e, Gray? img, bool wholeWindow, CancellationToken ct)
+    {
+        if (e != null)
         {
             var here = Uia.At(px, py);
-            if (here != null && Uia.Same(here, e!)) return new(hwnd, px, py, "element");
-            var rect = Uia.Find(hwnd, e!, px, py, 1500);
-            if (rect is { } er)
-                return new(hwnd, (int)(er.Left + er.Width * e!.FracX), (int)(er.Top + er.Height * e.FracY), "element (moved)");
+            if (here != null && Uia.Same(here, e)) return new(hwnd, px, py, "element");
+            if (Uia.Find(hwnd, e, px, py, 1500, ct) is { } er)
+                return new(hwnd, (int)(er.Left + er.Width * e.FracX), (int)(er.Top + er.Height * e.FracY), "element (moved)");
         }
 
-        // 2. The image around the click: right where we expect it, then nearby, then anywhere in the window
-        var img = Pixels.Decode(t.Image);
-        if (img != null && Pixels.HasDetail(img) && k > 0.9 && k < 1.1)
+        // right where we expect it, then nearby, then anywhere in the window
+        if (img != null)
         {
             const double good = 20;
             int half = img.W / 2;
@@ -132,16 +180,14 @@ public static class Locator
                 var (fx, fy, s) = Pixels.Find(hay, img, 1);
                 if (s <= good) return new(hwnd, near.Left + fx + half, near.Top + fy + half, "image (moved)");
             }
-            if (r.Width * r.Height <= 4_000_000)
+            if (wholeWindow && r.Width * r.Height <= 4_000_000)
             {
                 var hay = Pixels.Capture(r.Left, r.Top, r.Width, r.Height);
                 var (fx, fy, s) = Pixels.Find(hay, img, 2);
                 if (s <= good) return new(hwnd, r.Left + fx + half, r.Top + fy + half, "image (searched)");
             }
         }
-
-        // 3. Where it should be, given how the window moved and resized
-        return new(hwnd, px, py, "position");
+        return null;
     }
 
     static Native.RECT Clip(Native.RECT r, int l, int t, int rr, int b) =>
@@ -150,13 +196,22 @@ public static class Locator
     /// <summary>Before typing: the recorded window (same program and type) must be in front.</summary>
     public static void EnsureFront(WinSnap s, int timeoutMs, CancellationToken ct)
     {
-        if (IsMatch(Win.Foreground(), s)) { CheckElevation(Win.Foreground()); return; }
-        var h = FindWindow(s, timeoutMs, ct);
-        if (h == IntPtr.Zero) throw new StepFailed($"The {s.Describe()} window wasn't open, so Droner didn't type anything.");
-        CheckElevation(h);
-        Win.Activate(h);
-        for (int i = 0; i < 25 && !IsMatch(Win.Foreground(), s); i++) { ct.WaitHandle.WaitOne(20); ct.ThrowIfCancellationRequested(); }
-        if (!IsMatch(Win.Foreground(), s)) throw new StepFailed($"Couldn't bring {s.Describe()} to the front, so Droner didn't type anything.");
+        // Keep accepting the window in front while waiting: the Start menu takes a moment to get there
+        // after a Win tap, and isn't always listed among the windows.
+        var until = Environment.TickCount64 + timeoutMs;
+        while (true)
+        {
+            var fg = Win.Foreground();
+            if (IsMatch(fg, s)) { CheckElevation(fg); return; }
+            var h = FindWindow(s, 0, ct);
+            if (h != IntPtr.Zero) { CheckElevation(h); Win.Activate(h); }
+            if (IsMatch(Win.Foreground(), s)) return;
+            if (Environment.TickCount64 >= until)
+                throw new StepFailed(h == IntPtr.Zero ? $"The {s.Describe()} window wasn't open, so Droner didn't type anything."
+                    : $"Couldn't bring {s.Describe()} to the front, so Droner didn't type anything.");
+            ct.WaitHandle.WaitOne(60);
+            ct.ThrowIfCancellationRequested();
+        }
     }
 
     static bool IsMatch(IntPtr h, WinSnap s)

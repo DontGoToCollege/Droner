@@ -54,7 +54,7 @@ public static class Uia
         (a.AutomationId.Length == 0 || b.AutomationId.Length == 0 || a.AutomationId == b.AutomationId);
 
     /// <summary>Finds the element in the window again; when several match, the one nearest the predicted point.</summary>
-    public static WRect? Find(IntPtr hwnd, ElementInfo e, int px, int py, int timeoutMs)
+    public static WRect? Find(IntPtr hwnd, ElementInfo e, int px, int py, int timeoutMs, CancellationToken ct = default)
     {
         var task = Task.Run(() =>
         {
@@ -80,6 +80,6 @@ public static class Uia
             }
             catch { return (WRect?)null; }
         });
-        return task.Wait(timeoutMs) ? task.Result : null;
+        return task.Wait(timeoutMs, ct) ? task.Result : null;
     }
 }

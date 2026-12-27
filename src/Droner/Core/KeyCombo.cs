@@ -48,6 +48,8 @@ public readonly record struct KeyCombo(Mods Mods, int Vk)
             if (v == null) return false;
             vk = v.Value;
         }
+        // Win or Alt on its own is a tap of that key
+        if (vk == 0 && mods is Mods.Win or Mods.Alt) (vk, mods) = (mods == Mods.Win ? 0x5B : 0xA4, Mods.None);
         if (vk == 0) return false;
         combo = new KeyCombo(mods, vk);
         return true;
@@ -89,7 +91,7 @@ public static class KeyNames
         Add(0x25, "Left"); Add(0x26, "Up"); Add(0x27, "Right"); Add(0x28, "Down");
         Add(0x2C, "PrintScreen", "PrtSc"); Add(0x13, "Pause", "Break"); Add(0x14, "CapsLock");
         Add(0x91, "ScrollLock"); Add(0x90, "NumLock"); Add(0x5D, "Apps", "Menu");
-        Add(0xBA, ";", "Semicolon"); Add(0xBB, "=", "Equals"); Add(0xBC, ",", "Comma"); Add(0xBD, "-", "Minus");
+        Add(0xBA, ";", "Semicolon"); Add(0xBB, "=", "Equals"); Add(0xBC, "Comma", ","); Add(0xBD, "-", "Minus");
         Add(0xBE, ".", "Period"); Add(0xBF, "/", "Slash"); Add(0xC0, "`", "Backtick"); Add(0xDB, "[", "LBracket");
         Add(0xDC, "\\", "Backslash"); Add(0xDD, "]", "RBracket"); Add(0xDE, "'", "Quote");
         Add(0x6A, "NumpadMultiply"); Add(0x6B, "NumpadAdd", "NumpadPlus"); Add(0x6D, "NumpadSubtract", "NumpadMinus");
@@ -98,6 +100,7 @@ public static class KeyNames
         Add(0xB0, "MediaNext"); Add(0xB1, "MediaPrev"); Add(0xB2, "MediaStop"); Add(0xB3, "MediaPlayPause");
         Add(0x01, "LButton"); Add(0x02, "RButton"); Add(0x04, "MButton", "MiddleButton");
         Add(0x05, "XButton1", "MouseBack"); Add(0x06, "XButton2", "MouseForward");
+        Add(0x5B, "Win"); Add(0xA4, "Alt"); // tapped on their own
     }
 
     public static string Name(int vk) => byVk.TryGetValue(vk, out var n) ? n : $"Key{vk}";

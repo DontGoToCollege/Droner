@@ -25,12 +25,17 @@ At record time each click stores a `Target`:
 
 At playback:
 1. Wait (up to the timeout) for a window with the same exe and **normalized** class (hex, GUID and `[...]` parts stripped), preferring a matching title, then the topmost.
+   One timeout (`Settings.WaitTimeoutMs`) covers the window and then the clicked thing: steps 3 and 4 are retried until something is found (`Locator.Patience`), and the stop key cancels. A covered window is brought forward after the first miss.
 2. Predict the point. Offsets near the left/top or right/bottom edge (outer third) keep their pixel distance to that edge; offsets in the middle scale proportionally; everything is scaled by the DPI ratio.
 3. If the element is useful (it has a name or id and covers less than 25% of the window), check the element at the predicted point (fast path); otherwise search the window's UIA tree (1.5 s cap) and pick the match nearest the prediction.
-4. Otherwise, try the image: first exactly at the prediction, then within about 220 px of it, then across the whole window. Accept a mean absolute difference of at most 20.
-5. Otherwise use the predicted point.
+4. Otherwise, try the image: first exactly at the prediction, then within about 220 px of it, then across the whole window. Accept a mean absolute difference of at most 20. The whole-window search runs only on the first and last try.
+5. Still nothing: with a useful element the step **fails** (never a blind click). With only an image (canvas apps), give up after 1.5 s, click the predicted point and log it. With no clue, use the predicted point at once.
 
-Clicks never activate a window unless another window covers the point. Keys and Type steps make sure their recorded window (exe + class) is in front, activating it if needed, and fail with a clear message rather than typing into the wrong app.
+Scroll steps only wait for the window.
+
+Clicks never activate a window unless another window covers the point. Keys and Type steps make sure their recorded window (exe + class) is in front, activating it if needed and accepting it if it arrives by itself (the Start menu), and fail with a clear message rather than typing into the wrong app.
+
+Win or Alt tapped alone is recorded as the key `Win` / `Alt` (`ModTap` in `Recorder.cs`; a Win tap has no window). After an Alt tap, keys in that window are menu shortcuts, recorded as Keys steps, until Enter, Esc, a click, another window or 5 s without a key.
 
 ## Code map (`src/Droner`)
 - `Platform/`: `Native` (P/Invoke), `Hooks` (low-level keyboard and mouse hooks on their own thread; physical modifier state), `Input` (SendInput, tagged with `Hooks.Magic` so Droner ignores its own input), `Win` (windows: info, z-order, bounds, activate, class normalizing), `Pixels` (screen capture and template matching).

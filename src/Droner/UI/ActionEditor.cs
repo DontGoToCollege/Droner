@@ -109,7 +109,20 @@ public sealed class ActionEditor : Window
         }
         RefreshList();
         LanguageChanged();
+        opened = State();
+        openedCode = code.Text;
+        Closing += (_, e) =>
+        {
+            if (DialogResult != true && !App.Quitting && Changed() && !Ui.Confirm(this, "Throw away your changes?")) e.Cancel = true;
+        };
     }
+
+    readonly string opened, openedCode;
+
+    string State() => $"{name.Text}\n{lang.SelectedIndex}\n{speed.SelectedIndex}\n{System.Text.Json.JsonSerializer.Serialize(a.Steps)}";
+
+    // an untouched starter script that showed up by switching language isn't the user's work
+    bool Changed() => State() != opened || (code.Text != openedCode && !langs.Any(l => l.lang != Lang.Steps && code.Text == Scripting.Starter(l.lang)));
 
     Lang Current => langs[Math.Max(0, lang.SelectedIndex)].lang;
 

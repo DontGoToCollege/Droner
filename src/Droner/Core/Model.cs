@@ -235,11 +235,13 @@ public sealed class ScrollStep : Step
     public int Delta { get; set; }          // 120 per wheel notch; positive = up / right
     public bool Horizontal { get; set; }
     public Target At { get; set; } = new();
+    public Mods Mods { get; set; } // held while scrolling; absent in old files = none
     public override string Describe(Library lib)
     {
         int notches = Math.Max(1, (int)Math.Round(Math.Abs(Delta) / 120.0));
         string dir = Horizontal ? (Delta > 0 ? "right" : "left") : (Delta > 0 ? "up" : "down");
-        return $"Scroll {dir} {notches}× in {At.Window.Describe()}";
+        var kind = Mods == Mods.None ? "Scroll" : KeyCombo.Prefix(Mods) + "scroll";
+        return $"{kind} {dir} {notches}× in {At.Window.Describe()}";
     }
     public override string? AppName() => Win.AppName(At.Window.Exe);
 }
