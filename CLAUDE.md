@@ -48,6 +48,7 @@ Text recorded into a password field is kept only DPAPI-encrypted (`TypeStep.Secr
 
 ## Rules of thumb
 - The hook callbacks must stay fast (Windows drops a hook that takes about 300 ms or more). No UIA or disk I/O in them; queue that work.
+- The hook watchdog compares Raw Input with what the hooks saw (not `GetLastInputInfo`, which counts input other programs' hooks swallow). Raw **keyboard** input deafens our own keyboard hook while Droner is in front, so it's registered only while another program is. Tests drop the hooks with `--test-drop-hooks` (a real Windows drop can't be forced).
 - The **Pause** key stops recording and stops playback (`Settings.StopKey`).
 - Data must never be lost: `Store.Save` writes a temp file, then swaps it in, keeping `library.bak.json`.
 - Testing: `Droner.exe --selftest` (parsers, geometry, image matching, Lua/JS) and `--smoke` (starts, installs hooks, renders, exits; writes `Droner-Data\droner.log`). Real recording and playback needs real input: `tools\tests\playback-vm.ps1` on the Hyper-V test PC (see the `pc-testing` skill).
@@ -62,4 +63,3 @@ Text recorded into a password field is kept only DPAPI-encrypted (`TypeStep.Secr
 - UIA3 (COM) client instead of the managed UIA2 client, for better coverage of modern apps.
 - Running elevated (needed to automate admin windows: UIPI blocks input to them).
 - A Droner API for PowerShell (CLI or named pipe).
-- The hook watchdog reinstalls needlessly when another program swallows input. The fix (bfc5d50) was reverted before 0.1.5: recovery from a dropped hook was never proven.

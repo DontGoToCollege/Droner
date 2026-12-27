@@ -1,4 +1,4 @@
-# Runs INSIDE the test PC only: the windows Droner is tested against, and small helpers. -Do target|cover|wpf|watch|ui
+# Runs INSIDE the test PC only: the windows Droner is tested against, and small helpers. -Do target|cover|wpf|watch|swallow|ui
 param([string]$Do, [string]$Arg = '')
 if ($env:USERNAME -ne 'tester') { throw 'test PC only' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationFramework, UIAutomationClient, UIAutomationTypes
@@ -59,6 +59,11 @@ elseif ($Do -eq 'watch') {
         $now = [W]::Now(); if ($now -ne $last) { Add-Content C:\Test\watch.log "$((Get-Date).ToString('HH:mm:ss.fff')) $now"; $last = $now }
         Start-Sleep -Milliseconds 250
     }
+}
+elseif ($Do -eq 'swallow') {
+    # another program's newer hook that eats keys (what AutoHotkey does with its hotkeys)
+    Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'using System;using System.Runtime.InteropServices;using System.Windows.Forms;public static class S{delegate IntPtr P(int n,IntPtr w,IntPtr l);[DllImport("user32")]static extern IntPtr SetWindowsHookEx(int i,P p,IntPtr m,uint t);[DllImport("kernel32",CharSet=CharSet.Unicode)]static extern IntPtr GetModuleHandle(string n);static P p;public static void Go(int ms){p=(n,w,l)=>(IntPtr)1;SetWindowsHookEx(13,p,GetModuleHandle(null),0);var t=new Timer{Interval=ms};t.Tick+=(a,b)=>Application.Exit();t.Start();Set("on");Application.Run();Set("off");}static void Set(string s){System.IO.File.WriteAllText(@"C:\Test\swallow.txt",s);}}'
+    [S]::Go([int]$Arg)
 }
 elseif ($Do -eq 'ui') {
     # "invoke|<button name part>" or "windows": Droner's windows and what's in them

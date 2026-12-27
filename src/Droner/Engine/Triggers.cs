@@ -31,6 +31,9 @@ public static class Triggers
 
     static int swallowKeyUp = -1, swallowMouseUp = -1;
 
+    /// <summary>Forget swallowed triggers: after a missed key-up the next press would pass for auto-repeat.</summary>
+    public static void Forget() => swallowKeyUp = swallowMouseUp = -1;
+
     public static void Rebuild(Library lib)
     {
         var list = new List<Entry>();

@@ -41,6 +41,9 @@ public partial class App : Application
         // --quit closes the running copy cleanly (used when a new build replaces it)
         var quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "Droner.Quit");
         if (args.Contains("--quit")) { if (!first) quitSignal.Set(); Shutdown(); return; }
+        // tools\tests only: the running copy loses its hooks and has to notice by itself
+        var dropSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "Droner.TestDropHooks");
+        if (args.Contains("--test-drop-hooks")) { if (!first) dropSignal.Set(); Shutdown(); return; }
         if (!first && !args.Contains("--smoke")) { showSignal.Set(); Shutdown(); return; }
         new Thread(() => { while (showSignal.WaitOne()) Dispatcher.BeginInvoke(ShowMain); }) { IsBackground = true }.Start();
         if (first) new Thread(() => { quitSignal.WaitOne(); Dispatcher.BeginInvoke(Quit); }) { IsBackground = true }.Start();
@@ -52,7 +55,9 @@ public partial class App : Application
         Store.Changed += () => Triggers.Rebuild(Store.Lib);
         Hooks.KeyHandlers = [Recorder.OnKey, Triggers.OnKey];
         Hooks.MouseHandlers = [Recorder.OnMouse, Triggers.OnMouse];
+        Hooks.Reinstalled = Triggers.Forget;
         Hooks.Start();
+        if (first) new Thread(() => { while (dropSignal.WaitOne()) Hooks.TestDrop(); }) { IsBackground = true }.Start();
 
         overlay = new RadialOverlay();
         Triggers.ShowRadial = overlay.Open;

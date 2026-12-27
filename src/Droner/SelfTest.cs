@@ -89,6 +89,17 @@ public static class SelfTest
 
         Check("PowerShell starter changes no files", !System.Text.RegularExpressions.Regex.IsMatch(Scripting.Starter(Lang.PowerShell), @"(Remove|Set|New|Move|Clear|Rename)-\w+|\bdel\b|\brm\b"));
 
+        // The hook watchdog reinstalls only when Raw Input saw input a hook didn't
+        Check("hooks: reinstall only when raw input runs ahead", Hooks.Dropped(9000, 5000) && !Hooks.Dropped(5010, 5000) && !Hooks.Dropped(5000, 9000) && Hooks.Dropped(int.MinValue + 3000, int.MaxValue - 100));
+
+        // A trigger whose key-up was lost with the hooks must fire again afterwards
+        int presses = 0;
+        Triggers.Capture = _ => presses++;
+        var f13 = new KeyEvent(0x7C, true, false);
+        Triggers.OnKey(f13); Triggers.OnKey(f13); Triggers.Forget(); Triggers.OnKey(f13);
+        Triggers.Capture = null; Triggers.Forget();
+        Check("hooks: a lost key-up doesn't eat the next press", presses == 2);
+
         // Window classes
         Check("class: hex stripped", Win.NormClass("Afx:00400000:8:00010003:00000000:0") == Win.NormClass("Afx:00A30000:8:00010005:00000000:0"));
         Check("class: wpf tag stripped", Win.NormClass("HwndWrapper[Photoshop;;1b2c3d4e-0000-1111-2222-333344445555]") == Win.NormClass("HwndWrapper[Photoshop;;99999999-aaaa-bbbb-cccc-ddddeeeeffff]"));
