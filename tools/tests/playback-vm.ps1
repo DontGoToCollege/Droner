@@ -44,10 +44,10 @@ try {
     # ---- record for real ----
     if (-not ((Ui 'invoke|Record') -match '^invoked')) { throw 'CANNOT TEST: no Record button' }
     Start-Sleep 3
-    Invoke-TestClick $at.plain[0] $at.plain[1]; Start-Sleep 1; Type-Keys 'plain1'; Start-Sleep 1; Send-TestKeys $tab; Start-Sleep 1
+    Invoke-TestClick $at.plain[0] $at.plain[1]; Start-Sleep 1; Type-Keys 'plain1'; Send-TestKeys $tab; Start-Sleep 1
     Type-Keys 'Secret123'; Send-TestKeys $enter; Start-Sleep 2
     Invoke-TestClick 1000 720; Start-Sleep 1; Type-Keys 'Wpf999pw'; Start-Sleep 2
-    Invoke-TestClick 1350 200; Start-Sleep 2; Type-Keys 'web1'; Start-Sleep 1; Send-TestKeys $tab; Start-Sleep 1; Type-Keys 'WebSecret7'; Send-TestKeys $enter; Start-Sleep 2
+    Invoke-TestClick 1350 200; Start-Sleep 2; Type-Keys 'web1'; Send-TestKeys $tab; Start-Sleep 1; Type-Keys 'WebSecret7'; Send-TestKeys $enter; Start-Sleep 2
     Save-TestScreen "$env:TEMP\droner-vm.png"
     Invoke-TestClick $at.row7[0] $at.row7[1]; Start-Sleep 2
     Send-TestKeys $pause; Start-Sleep 4; Send-TestKeys $enter
@@ -60,7 +60,8 @@ try {
     Check 'password box (Win32): not saved or logged plain' ($raw -notmatch 'Secret123')
     Check 'password box (WPF): not saved or logged plain' ($raw -notmatch 'Wpf999pw')
     Check 'password box (Edge, Enter at once): not saved or logged plain' ($raw -notmatch 'WebSecret7')
-    Check 'ordinary text stays readable' (($typed.Text -contains 'plain1') -and ($typed.Text -contains 'web1'))
+    $readable = @($typed | Where-Object { -not $_.Secret } | ForEach-Object { $_.Text }) -join '|'
+    Check 'ordinary text (Tab at once) stays readable, and nothing else does' ($readable -eq 'plain1|web1') "readable: $readable"
 
     # ---- play it back, with the rows moved down 12 px ----
     $win = @($lib.Recordings[0].Steps | Where-Object { $_.kind -eq 'click' -and $_.At.Window.Title -eq 'Droner target' })[0].At.Window
@@ -127,7 +128,7 @@ try {
     Vm { Remove-Item C:\Test\freeze.txt -ErrorAction SilentlyContinue }
     App freeze
     if (-not (Wait-Has C:\Test\freeze.txt 'frozen' 30)) { 'FAIL could not hold the hook thread still'; $script:bad++ }
-    1..16 | ForEach-Object { Send-TestKeys 0x10 }
+    1..16 | ForEach-Object { Send-TestKeys 0x11 }   # Ctrl: five Shifts would open the Sticky Keys prompt
     Flag thaw; [void](Wait-Has C:\Test\freeze.txt 'thawed' 30); Start-Sleep 3
     1..4 | ForEach-Object { Send-TestKeys 0x41; Start-Sleep 1 }
     Start-Sleep 8
@@ -135,6 +136,11 @@ try {
     Vm { Remove-Item C:\Test\target.log -ErrorAction SilentlyContinue }
     Send-TestKeys $F[4]
     Check 'hotkeys work afterwards' (Wait-Has C:\Test\target.log '^go$' 12)
+
+    # ---- a Start menu search with Enter at once: ordinary text stays readable ----
+    [void](Ui 'invoke|Record'); Start-Sleep 3
+    Send-TestKeys 0x5B; Start-Sleep 2; Type-Keys 'notepad'; Send-TestKeys $enter; Start-Sleep 3; Send-TestKeys $pause; Start-Sleep 4; Send-TestKeys $enter
+    Check 'a Start menu search (Enter at once) stays readable' (Wait-Has C:\Test\Droner-Data\library.json '"Text":\s*"notepad"' 20)
 
     # ---- the script editor asks before throwing changes away ----
     Stop-Droner
