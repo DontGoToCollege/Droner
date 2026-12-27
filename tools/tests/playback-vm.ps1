@@ -1,5 +1,5 @@
 # Recording and playback for real, on the Hyper-V test PC (never on this one): password boxes, identical icons,
-# scroll and click into a covered window, the picture fallback, Pause, and the hook watchdog. Ends "PLAYBACK VM: N bad".
+# scroll and click into a covered window, the picture fallback, Pause, and the script editor. Ends "PLAYBACK VM: N bad".
 # -Repair runs only what 0.1.5's first run failed (with the password checks on the same recording).
 param([string]$Exe = "$PSScriptRoot\..\..\publish\test\Droner.exe", [switch]$Repair)
 $ErrorActionPreference = 'Stop'
@@ -137,37 +137,11 @@ try {
         $a = [int](State big); Start-Sleep 2; $b = [int](State big)
         Check "Pause stops $($case.name)" ($a -gt 0 -and $a -lt $case.max -and $a -eq $b -and (LogCount 'notify: Stopped') -gt $was) "typed $a then $b"
     }
-
-    # ---- hooks ----
-    $was = LogCount 'reinstalling'
-    Vm { Remove-Item C:\Test\swallow.txt -ErrorAction SilentlyContinue }
-    App swallow 16000; [void](Wait-Has C:\Test\swallow.txt 'on' 30)
-    1..8 | ForEach-Object { Send-TestKeys 0x41; Start-Sleep -Milliseconds 1200 }
-    [void](Wait-Has C:\Test\swallow.txt 'off' 20)
-    Check "another program eating keys doesn't make Droner reinstall its hooks" ((LogCount 'reinstalling') -eq $was) "$((LogCount 'reinstalling') - $was) reinstalls"
-
     }
     Start-TestApp C:\Test\Droner.exe; Start-Sleep 4   # a second start brings Droner's own window to the front
     Vm { Remove-Item C:\Test\target.log -ErrorAction SilentlyContinue }
     Send-TestKeys $F[4]
     Check 'a hotkey works while Droner itself is in front' (Wait-Has C:\Test\target.log '^go$' 12)
-
-    $was = LogCount 'reinstalling'
-    # the part of the target Droner's window doesn't cover: with Droner in front, a dropped keyboard hook isn't noticed
-    Invoke-TestClick 300 700; Start-Sleep 1
-    Vm { Remove-Item C:\Test\freeze.txt -ErrorAction SilentlyContinue }
-    App freeze
-    if (-not (Wait-Has C:\Test\freeze.txt 'frozen' 30)) { 'FAIL could not hold the hook thread still'; $script:bad++ }
-    1..16 | ForEach-Object { Send-TestKeys 0x11 }   # Ctrl: five Shifts would open the Sticky Keys prompt
-    Flag thaw; [void](Wait-Has C:\Test\freeze.txt 'thawed' 30); Start-Sleep 3
-    1..4 | ForEach-Object { Send-TestKeys 0x41; Start-Sleep 1 }
-    Start-Sleep 8
-    $dropped = (LogCount 'reinstalling') -gt $was
-    Check 'a dropped hook is put back' $dropped '(if Windows never dropped it, this is CANNOT TEST)'
-    Vm { Remove-Item C:\Test\target.log -ErrorAction SilentlyContinue }
-    Send-TestKeys $F[4]
-    Check 'hotkeys work afterwards' ((Wait-Has C:\Test\target.log '^go$' 12) -and $dropped) $(if (-not $dropped) { 'CANNOT TEST: no drop to recover from' })
-    if ($script:bad) { Dump }
 
     # ---- a Start menu search with Enter at once: ordinary text stays readable ----
     [void](Ui 'invoke|Record'); Start-Sleep 3

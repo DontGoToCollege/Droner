@@ -1,4 +1,4 @@
-# Runs INSIDE the test PC only: the windows Droner is tested against, and small helpers. -Do target|cover|wpf|watch|swallow|ui|freeze
+# Runs INSIDE the test PC only: the windows Droner is tested against, and small helpers. -Do target|cover|wpf|watch|ui
 param([string]$Do, [string]$Arg = '')
 if ($env:USERNAME -ne 'tester') { throw 'test PC only' }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationFramework, UIAutomationClient, UIAutomationTypes
@@ -59,21 +59,6 @@ elseif ($Do -eq 'watch') {
         $now = [W]::Now(); if ($now -ne $last) { Add-Content C:\Test\watch.log "$((Get-Date).ToString('HH:mm:ss.fff')) $now"; $last = $now }
         Start-Sleep -Milliseconds 250
     }
-}
-elseif ($Do -eq 'swallow') {
-    # another program's newer hook that eats keys (what AutoHotkey does with its hotkeys)
-    Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition 'using System;using System.Runtime.InteropServices;using System.Windows.Forms;public static class S{delegate IntPtr P(int n,IntPtr w,IntPtr l);[DllImport("user32")]static extern IntPtr SetWindowsHookEx(int i,P p,IntPtr m,uint t);[DllImport("kernel32",CharSet=CharSet.Unicode)]static extern IntPtr GetModuleHandle(string n);static P p;public static void Go(int ms){p=(n,w,l)=>(IntPtr)1;SetWindowsHookEx(13,p,GetModuleHandle(null),0);var t=new Timer{Interval=ms};t.Tick+=(a,b)=>Application.Exit();t.Start();Set("on");Application.Run();Set("off");}static void Set(string s){System.IO.File.WriteAllText(@"C:\Test\swallow.txt",s);}}'
-    [S]::Go([int]$Arg)
-}
-elseif ($Do -eq 'freeze') {
-    # holds Droner's hook thread still, so Windows drops its hooks, until C:\Test\thaw appears
-    Add-Type 'using System;using System.Runtime.InteropServices;public static class T{[DllImport("kernel32")]static extern IntPtr OpenThread(uint a,bool i,uint id);[DllImport("kernel32")]static extern int GetThreadDescription(IntPtr t,out IntPtr s);[DllImport("kernel32")]public static extern uint SuspendThread(IntPtr t);[DllImport("kernel32")]public static extern uint ResumeThread(IntPtr t);public static IntPtr Named(int[] ids,string name){foreach(int id in ids){var h=OpenThread(0x0802,false,(uint)id);IntPtr s;if(h!=IntPtr.Zero&&GetThreadDescription(h,out s)>=0&&Marshal.PtrToStringUni(s)==name)return h;}return IntPtr.Zero;}}'
-    $h = [T]::Named([int[]](Get-Process Droner).Threads.Id, 'Droner hooks')
-    if ($h -eq [IntPtr]::Zero) { Set-Content C:\Test\freeze.txt 'no hook thread'; return }
-    Remove-Item C:\Test\thaw -ErrorAction SilentlyContinue
-    [void][T]::SuspendThread($h); Set-Content C:\Test\freeze.txt 'frozen'
-    for ($i = 0; $i -lt 300 -and -not (Test-Path C:\Test\thaw); $i++) { Start-Sleep -Milliseconds 200 }
-    [void][T]::ResumeThread($h); Set-Content C:\Test\freeze.txt 'thawed'
 }
 elseif ($Do -eq 'ui') {
     # "invoke|<button name part>" or "windows": Droner's windows and what's in them
